@@ -102,6 +102,19 @@ class Recorder:
         return r
 
 
+def png_size(path):
+    with open(path, "rb") as fh:
+        head = fh.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def same_size(frames):
+    """Keep the frames of the most common size (a page that resizes mid-recording yields odd frames)."""
+    sizes = [png_size(p) for _, p in frames]
+    common = max(set(sizes), key=sizes.count)
+    return [f for f, s in zip(frames, sizes) if s == common]
+
+
 def resample(frames, fps, out_dir, start, duration):
     """Turn frames with irregular timestamps into a constant-rate sequence."""
     names, j = [], 0
@@ -117,10 +130,12 @@ def resample(frames, fps, out_dir, start, duration):
 
 def encode(names, out, fps, width, quality):
     if shutil.which("gifski"):
-        cmd = ["gifski", "--fps", str(fps), "--width", str(width), "--quality", str(quality), "-o", out] + names
+        cmd = ["gifski", "--no-sort", "--fps", str(fps), "--width", str(width), "--quality", str(quality), "-o", out] + names
     elif shutil.which("ffmpeg"):
-        pattern = os.path.join(os.path.dirname(names[0]), "f-%05d.png")
-        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps), "-i", pattern, "-vf",
+        listing = os.path.join(os.path.dirname(names[0]), "frames.txt")
+        with open(listing, "w") as fh:
+            fh.write("".join("file '%s'\nduration %f\n" % (n, 1.0 / fps) for n in names))
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing, "-vf",
                "scale=%d:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle" % width, out]
     else:
         raise RuntimeError("needs gifski or ffmpeg on PATH")
@@ -137,6 +152,9 @@ def main(argv=None):
     ap.add_argument("--quality", type=int, default=80, help="gifski quality 1-100")
     ap.add_argument("--steps", default="wait:6000", help="the script to play (see above)")
     ap.add_argument("--skip", type=int, default=0, help="ms to drop from the start of the recording")
+    ap.add_argument("--poster", type=int, default=0,
+                    help="start the GIF this many ms in (the entrance moves to the end of the loop), so the first frame, "
+                         "which GitHub shows to viewers with reduced motion, is the finished board")
     ap.add_argument("--chrome")
     args = ap.parse_args(argv)
 
@@ -198,15 +216,21 @@ def main(argv=None):
                 raise RuntimeError("unknown step %r" % step)
         rec.call("Page.stopScreencast")
         rec.pump(0.2)
+        rec.frames = same_size(rec.frames)
         if len(rec.frames) < 2:
             raise RuntimeError("no frames recorded")
         start = rec.frames[0][0] + args.skip / 1000.0
         duration = rec.frames[-1][0] - start
         names = resample(rec.frames, args.fps, work, start, duration)
+        k = min(len(names) - 1, int(args.poster / 1000.0 * args.fps))
+        names = names[k:] + names[:k]
         encode(names, os.path.abspath(args.out), args.fps, args.width, args.quality)
         print("%s  %d frames, %.1f s, %.1f MB" % (args.out, len(names), duration, os.path.getsize(args.out) / 1e6))
         return 0
-    except (RuntimeError, OSError, subprocess.CalledProcessError) as e:
+    except subprocess.CalledProcessError as e:
+        print("record_demo.py: %s failed with exit code %d" % (os.path.basename(e.cmd[0]), e.returncode), file=sys.stderr)
+        return 1
+    except (RuntimeError, OSError) as e:
         print("record_demo.py: %s" % e, file=sys.stderr)
         return 1
     finally:

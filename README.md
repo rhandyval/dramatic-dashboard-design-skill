@@ -90,7 +90,7 @@ one to click around.
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="examples/store-pulse/index.html"><img src="docs/images/social-preview.png" alt="Store pulse"></a>
+<a href="examples/store-pulse/index.html"><img src="docs/images/examples/store-pulse.gif" alt="Store pulse"></a>
 <p><b><a href="examples/store-pulse/index.html">Store pulse</a></b><br>
 <sub>For the founder who refreshes the revenue figure every five minutes anyway. The ring tracks revenue against the daily target with a pace tick. A change gets colour only when it beats normal noise, so a quiet Tuesday afternoon doesn't start a panic.</sub></p>
 </td>
@@ -113,10 +113,15 @@ one to click around.
 </td>
 </tr>
 <tr>
-<td colspan="2" valign="top">
+<td width="50%" valign="top">
 <a href="skills/dramatic-dashboard/templates/board.html"><img src="docs/images/board.gif" alt="Incident watch, the starter board"></a>
 <p><b><a href="skills/dramatic-dashboard/templates/board.html">Incident watch</a></b> · the starter template<br>
 <sub>Every board begins here: hero ring, tiles, treemap with spotlight, trend, live feed, stages, rankings and the detail window with search. Copy it, swap the data, keep the drama.</sub></p>
+</td>
+<td width="50%" align="center">
+<h3>Your board here</h3>
+<p><sub>Tell Claude what your boss told you.<br>Then tell your boss it was your idea.</sub></p>
+<p><a href="#quick-start"><b>Quick start →</b></a></p>
 </td>
 </tr>
 </table>
