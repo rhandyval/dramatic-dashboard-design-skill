@@ -6,7 +6,9 @@
 **Your boss wants the dashboard to _move_. This skill makes it look like mission
 control, not a casino.**
 
-![The starter board: the entrance, then a click on a treemap tile, a search, a record and back](docs/images/board.gif)
+![Store pulse: the entrance, then a click on Outerwear, a search for "parka", the product's orders, one order and back](docs/images/store-pulse-hero.gif)
+
+<sub>[Store pulse](examples/store-pulse/index.html), one of the gallery boards: the entrance, a click on Outerwear, a search for "parka", the product's orders, one order, and back to the board. Every number on it opens like that.</sub>
 
 Somewhere, right now, a manager is looking at a perfectly good table and saying:
 _"Can we make it more… wow?"_
@@ -50,6 +52,8 @@ Here is the field version.
 
 ## Gallery
 
+**[Store pulse](examples/store-pulse/index.html)** (the board at the top): for the founder who refreshes the revenue figure every five minutes anyway. The ring tracks revenue against the daily target with a pace tick. A change gets colour only when it beats normal noise, so a quiet Tuesday afternoon doesn't start a panic.
+
 GitHub does not run JavaScript, so these are recordings. Each board is one HTML
 file with fictional demo data, no build step and no network requests. Clone the
 repo and open one to click around.
@@ -62,8 +66,8 @@ soak in which every number on screen must still equal its detail total.
 |---|---|
 | [![Ops wallboard](docs/images/examples/ops-wallboard.gif)](examples/ops-wallboard/index.html) | [![Grid operations](docs/images/examples/grid-ops.gif)](examples/grid-ops/index.html) |
 | **[Ops wallboard](examples/ops-wallboard/index.html)**: for the boss who wants security, the service desk and backups on one TV "so I can see everything". Tiles are grouped by domain, backups are a lanes × hours status grid, and all 99 numbers open their records. | **[Grid operations](examples/grid-ops/index.html)**: an electricity control room. Red appears for exactly two feeders running over 100 %, the only things on screen that need someone to stand up. They get a flat "act now" banner with an Acknowledge button. |
-| [![Store pulse](docs/images/examples/store-pulse.gif)](examples/store-pulse/index.html) | [![Detection coverage](docs/images/examples/detection-coverage.gif)](examples/detection-coverage/index.html) |
-| **[Store pulse](examples/store-pulse/index.html)**: for the founder who refreshes the revenue figure every five minutes anyway. The ring tracks revenue against the daily target with a pace tick. A change gets colour only when it beats normal noise, so a quiet Tuesday afternoon doesn't start a panic. | **[Detection coverage](examples/detection-coverage/index.html)**: for the security lead who said "no red, it scares the directors". SIEM rules are mapped to MITRE ATT&CK as proven, silent or missing per tactic. Gaps are hatched grey, silent rules amber. |
+| [![Incident watch, the starter board](docs/images/board.gif)](skills/dramatic-dashboard/templates/board.html) | [![Detection coverage](docs/images/examples/detection-coverage.gif)](examples/detection-coverage/index.html) |
+| **[Incident watch](skills/dramatic-dashboard/templates/board.html)**: the starter template every board begins from, here with a click on a treemap tile, a search and a record. Copy it, swap the data, keep the drama. | **[Detection coverage](examples/detection-coverage/index.html)**: for the security lead who said "no red, it scares the directors". SIEM rules are mapped to MITRE ATT&CK as proven, silent or missing per tactic. Gaps are hatched grey, silent rules amber. |
 
 To run them on the web, enable GitHub Pages for the repository (Settings → Pages
 → branch `main`, folder `/`) and open
