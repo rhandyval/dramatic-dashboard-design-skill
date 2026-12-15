@@ -1,6 +1,8 @@
-<div align="center">
+<h1 align="center">Dramatic Dashboard Skill</h1>
 
-<img src="docs/images/banner.png" width="100%" alt="Dramatic Dashboard Skill. Dramatic enough for your boss's boss. Honest enough that you can still look the auditor in the eye.">
+<h3 align="center">Dramatic enough for your boss's boss.<br>Honest enough that you can still look the auditor in the eye.</h3>
+
+<div align="center">
 
 <img src="docs/images/store-pulse-hero.gif" width="100%" alt="Store pulse: the entrance, then a click on Outerwear, a search for parka, the product's orders, one order and back">
 
@@ -251,7 +253,6 @@ evals/                          prompts and fixtures for testing the skill end t
 tests/                          unit tests for the scripts, Chrome checks for the template and examples
 tools/package_skill.py          zips the skill for Claude.ai
 tools/record_demo.py            records a board in headless Chrome into the GIFs above
-tools/render_banner.py          renders docs/banner/banner.html into the README banner
 ```
 
 </details>
