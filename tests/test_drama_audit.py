@@ -1,4 +1,4 @@
-"""Tests for skills/dramatic-dashboard/scripts/drama_audit.py (stdlib unittest)."""
+"""Tests for skills/dramatic-dashboard-design/scripts/drama_audit.py (stdlib unittest)."""
 import json
 import os
 import subprocess
@@ -8,8 +8,8 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SCRIPT = os.path.join(ROOT, "skills", "dramatic-dashboard", "scripts", "drama_audit.py")
-TEMPLATE = os.path.join(ROOT, "skills", "dramatic-dashboard", "templates", "board.html")
+SCRIPT = os.path.join(ROOT, "skills", "dramatic-dashboard-design", "scripts", "drama_audit.py")
+TEMPLATE = os.path.join(ROOT, "skills", "dramatic-dashboard-design", "templates", "board.html")
 
 sys.path.insert(0, os.path.dirname(SCRIPT))
 import drama_audit  # noqa: E402

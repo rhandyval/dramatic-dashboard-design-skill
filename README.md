@@ -1,6 +1,6 @@
 <h3 align="center">Dramatic enough for your boss's boss.<br>Honest enough that you can still look the auditor in the eye.</h3>
 
-<p align="center">A <b>dashboard design skill</b> for Claude Code: boards that move, fit one screen and still add up.</p>
+<p align="center"><b>Dramatic Dashboard Design Skill</b> for Claude Code: boards that move, fit one screen and still add up.</p>
 
 <div align="center">
 
@@ -26,8 +26,8 @@ This skill is for you. It makes the board look like mission control, not a casin
 ## Quick start
 
 ```
-/plugin marketplace add rhandyval/dramatic-dashboard-skill
-/plugin install dramatic-dashboard@dramatic-dashboard-skill
+/plugin marketplace add rhandyval/dramatic-dashboard-design-skill
+/plugin install dramatic-dashboard-design@dramatic-dashboard-design-skill
 ```
 
 Then tell Claude what your boss told you:
@@ -108,8 +108,8 @@ one to click around.
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="skills/dramatic-dashboard/templates/board.html"><img src="docs/images/board.gif" alt="Incident watch, the starter board"></a>
-<p><b><a href="skills/dramatic-dashboard/templates/board.html">Incident watch</a></b> · the starter template<br>
+<a href="skills/dramatic-dashboard-design/templates/board.html"><img src="docs/images/board.gif" alt="Incident watch, the starter board"></a>
+<p><b><a href="skills/dramatic-dashboard-design/templates/board.html">Incident watch</a></b> · the starter template<br>
 <sub>Every board begins here: hero ring, tiles, treemap with spotlight, trend, live feed, stages, rankings and the detail window with search. Copy it, swap the data, keep the drama.</sub></p>
 </td>
 <td width="50%" align="center">
@@ -120,7 +120,7 @@ one to click around.
 </tr>
 </table>
 
-<sub>To run the boards on the web, enable GitHub Pages (Settings → Pages → branch `main`, folder `/`) and open `https://<user>.github.io/dramatic-dashboard-skill/examples/<name>/`.</sub>
+<sub>To run the boards on the web, enable GitHub Pages (Settings → Pages → branch `main`, folder `/`) and open `https://<user>.github.io/dramatic-dashboard-design-skill/examples/<name>/`.</sub>
 
 ## What the skill makes Claude do
 
@@ -128,7 +128,7 @@ one to click around.
 |---|---|
 | **One screen, no scroll** | Fits a 14" laptop (1512 × 800) and a TV (1920 × 1080). On a phone it stacks. |
 | **One hero** | A ring with an orbiting dot, KPI tiles with accents, and panels chosen for the data: a treemap for composition, lines for change, bars for rankings, stages for progress, a feed for events. |
-| **Motion in three tiers** | An entrance that plays once, slow ambient loops (orbit, halo, sheen, scan, aurora) and data-driven motion (spotlight, count-up, new-row flash, heat pulse). Durations and easings are in [`motion.md`](skills/dramatic-dashboard/references/motion.md). |
+| **Motion in three tiers** | An entrance that plays once, slow ambient loops (orbit, halo, sheen, scan, aurora) and data-driven motion (spotlight, count-up, new-row flash, heat pulse). Durations and easings are in [`motion.md`](skills/dramatic-dashboard-design/references/motion.md). |
 | **No neon** | No text glow, no drop-shadow halos, no coloured glow shadows, no sparks. Highlights are frames and tints. A script fails the board if it finds glow, because taste can be automated. |
 | **Red means act now** | It is never decoration. |
 | **Every number opens** | A detail window you can search with words, `field:value`, `-exclude`, numbers (`total:>200`) or `"phrases"`. Each result opens its record, and the card number equals the detail total. |
@@ -142,17 +142,17 @@ on a real operations dashboard.
 **Claude Code, as a plugin** (recommended)
 
 ```
-/plugin marketplace add rhandyval/dramatic-dashboard-skill
-/plugin install dramatic-dashboard@dramatic-dashboard-skill
+/plugin marketplace add rhandyval/dramatic-dashboard-design-skill
+/plugin install dramatic-dashboard-design@dramatic-dashboard-design-skill
 ```
 
 <details>
 <summary><b>Claude Code, by hand</b></summary>
 
 ```bash
-git clone https://github.com/rhandyval/dramatic-dashboard-skill.git
-cp -r dramatic-dashboard-skill/skills/dramatic-dashboard ~/.claude/skills/dramatic-dashboard        # personal
-# or: cp -r dramatic-dashboard-skill/skills/dramatic-dashboard .claude/skills/dramatic-dashboard   # per project
+git clone https://github.com/rhandyval/dramatic-dashboard-design-skill.git
+cp -r dramatic-dashboard-design-skill/skills/dramatic-dashboard-design ~/.claude/skills/dramatic-dashboard-design       # personal
+# or: cp -r dramatic-dashboard-design-skill/skills/dramatic-dashboard-design .claude/skills/dramatic-dashboard-design   # per project
 ```
 
 </details>
@@ -161,7 +161,7 @@ cp -r dramatic-dashboard-skill/skills/dramatic-dashboard ~/.claude/skills/dramat
 <summary><b>Claude.ai / Claude Desktop</b></summary>
 
 ```bash
-python3 tools/package_skill.py      # writes dist/dramatic-dashboard.zip
+python3 tools/package_skill.py      # writes dist/dramatic-dashboard-design.zip
 ```
 
 Upload the zip under **Settings → Capabilities → Skills**.
@@ -171,7 +171,7 @@ Upload the zip under **Settings → Capabilities → Skills**.
 <details>
 <summary><b>Other agents (Codex CLI, Gemini CLI, …)</b></summary>
 
-Copy `skills/dramatic-dashboard` into the agent's skills folder, for example
+Copy `skills/dramatic-dashboard-design` into the agent's skills folder, for example
 `~/.codex/skills/` or `~/.gemini/skills/`.
 
 </details>
@@ -233,7 +233,7 @@ Ambient loops run at 6 s or slower, nothing flickers, and the board respects
 <summary><b>What's inside</b></summary>
 
 ```
-skills/dramatic-dashboard/
+skills/dramatic-dashboard-design/
 ├── SKILL.md                    the contract, workflow, calibration table, red flags
 ├── references/
 │   ├── motion.md               three tiers, tested durations/easings, forbidden list
@@ -266,7 +266,7 @@ Chrome, Edge or Chromium already installed, through the DevTools protocol.
 drawn for the recording.
 
 ```bash
-cd skills/dramatic-dashboard
+cd skills/dramatic-dashboard-design
 python3 scripts/drama_audit.py templates/board.html
 python3 scripts/shoot.py templates/board.html --check
 python3 scripts/shoot.py "templates/board.html#open=p1&q=host:web-01" --sizes 1512x800

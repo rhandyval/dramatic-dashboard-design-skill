@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""drama_audit.py - static check of a dashboard against the dramatic-dashboard rules.
+"""drama_audit.py - static check of a dashboard against the dramatic-dashboard-design rules.
 
 Reads .html, .css and .js files (or folders of them) and reports what breaks the
 "dramatic, never tacky" contract: neon glows, frantic loops, no reduced-motion
@@ -341,7 +341,7 @@ def collect(paths):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Audit a dashboard against the dramatic-dashboard rules.")
+    ap = argparse.ArgumentParser(description="Audit a dashboard against the dramatic-dashboard-design rules.")
     ap.add_argument("paths", nargs="+", help=".html/.css/.js files or folders")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--strict", action="store_true", help="warnings also fail (exit 1)")

@@ -20,7 +20,7 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Template passes its own audit
-        run: python skills/dramatic-dashboard/scripts/drama_audit.py skills/dramatic-dashboard/templates/board.html --strict
+        run: python skills/dramatic-dashboard-design/scripts/drama_audit.py skills/dramatic-dashboard-design/templates/board.html --strict
       - name: Plugin manifests are valid JSON
         run: |
           python -c "import json; json.load(open('.claude-plugin/plugin.json')); json.load(open('.claude-plugin/marketplace.json'))"

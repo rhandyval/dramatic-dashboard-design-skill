@@ -1,10 +1,10 @@
 {
-  "name": "dramatic-dashboard",
+  "name": "dramatic-dashboard-design",
   "description": "Design and build dramatic, one-screen dashboards and wallboards: calm motion instead of neon, charts chosen for the data, and every number clickable down to the record.",
   "version": "1.0.0",
   "author": { "name": "rhandyval" },
-  "homepage": "https://github.com/rhandyval/dramatic-dashboard-skill",
-  "repository": "https://github.com/rhandyval/dramatic-dashboard-skill",
+  "homepage": "https://github.com/rhandyval/dramatic-dashboard-design-skill",
+  "repository": "https://github.com/rhandyval/dramatic-dashboard-design-skill",
   "license": "MIT",
   "keywords": ["dashboard", "wallboard", "noc", "soc", "kpi", "data-visualization", "animation", "ui-design", "skill"]
 }

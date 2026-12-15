@@ -9,9 +9,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RECORD = os.path.join(ROOT, "tools", "record_demo.py")
-TEMPLATE = os.path.join(ROOT, "skills", "dramatic-dashboard", "templates", "board.html")
+TEMPLATE = os.path.join(ROOT, "skills", "dramatic-dashboard-design", "templates", "board.html")
 
-sys.path.insert(0, os.path.join(ROOT, "skills", "dramatic-dashboard", "scripts"))
+sys.path.insert(0, os.path.join(ROOT, "skills", "dramatic-dashboard-design", "scripts"))
 import shoot  # noqa: E402
 
 ENCODER = shutil.which("gifski") or shutil.which("ffmpeg")

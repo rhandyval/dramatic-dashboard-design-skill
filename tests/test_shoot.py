@@ -8,9 +8,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SCRIPTS = os.path.join(ROOT, "skills", "dramatic-dashboard", "scripts")
+SCRIPTS = os.path.join(ROOT, "skills", "dramatic-dashboard-design", "scripts")
 SHOOT = os.path.join(SCRIPTS, "shoot.py")
-TEMPLATE = os.path.join(ROOT, "skills", "dramatic-dashboard", "templates", "board.html")
+TEMPLATE = os.path.join(ROOT, "skills", "dramatic-dashboard-design", "templates", "board.html")
 
 sys.path.insert(0, SCRIPTS)
 import shoot  # noqa: E402

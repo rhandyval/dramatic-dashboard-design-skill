@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zip skills/dramatic-dashboard into dist/dramatic-dashboard.zip for Claude.ai / Claude Desktop upload.
+"""Zip skills/dramatic-dashboard-design into dist/dramatic-dashboard-design.zip for Claude.ai / Claude Desktop upload.
 
     python3 tools/package_skill.py
 """
@@ -7,8 +7,8 @@ import os
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKILL = os.path.join(ROOT, "skills", "dramatic-dashboard")
-OUT = os.path.join(ROOT, "dist", "dramatic-dashboard.zip")
+SKILL = os.path.join(ROOT, "skills", "dramatic-dashboard-design")
+OUT = os.path.join(ROOT, "dist", "dramatic-dashboard-design.zip")
 SKIP_DIRS = {"__pycache__", ".git"}
 SKIP_FILES = {".DS_Store"}
 
@@ -23,7 +23,7 @@ def main():
                 if f in SKIP_FILES or f.endswith(".pyc"):
                     continue
                 full = os.path.join(root, f)
-                z.write(full, os.path.join("dramatic-dashboard", os.path.relpath(full, SKILL)))
+                z.write(full, os.path.join("dramatic-dashboard-design", os.path.relpath(full, SKILL)))
                 count += 1
     print("%s (%d files, %.1f KB)" % (os.path.relpath(OUT, ROOT), count, os.path.getsize(OUT) / 1024))
 

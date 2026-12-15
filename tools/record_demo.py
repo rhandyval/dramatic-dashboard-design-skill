@@ -7,7 +7,7 @@ screencast while it plays a short script of steps (wait, move, click, type,
 key), and encodes the frames with gifski (preferred) or ffmpeg.
 
     python3 tools/record_demo.py examples/grid-ops/index.html -o docs/images/examples/grid-ops.gif
-    python3 tools/record_demo.py skills/dramatic-dashboard/templates/board.html -o docs/images/board.gif \\
+    python3 tools/record_demo.py skills/dramatic-dashboard-design/templates/board.html -o docs/images/board.gif \\
         --steps "wait:4000; click:.db-tm-tile; wait:1200; type:#dtQ:ssh; wait:1500; key:Escape; wait:1500"
 
 Steps, separated by ";":
@@ -31,7 +31,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "skills", "dramatic-dashboard", "scripts"))
+sys.path.insert(0, os.path.join(HERE, "..", "skills", "dramatic-dashboard-design", "scripts"))
 sys.dont_write_bytecode = True
 import shoot  # noqa: E402
 
