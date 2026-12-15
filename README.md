@@ -3,8 +3,8 @@
 [![Tests](https://github.com/rhandyval/dramatic-dashboard-skill/actions/workflows/test.yml/badge.svg)](https://github.com/rhandyval/dramatic-dashboard-skill/actions/workflows/test.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
-**Your boss wants the dashboard to _move_. This skill makes it look like mission
-control, not a casino.**
+**Dramatic enough for your boss's boss. Honest enough that you can still look the
+auditor in the eye.**
 
 ![Store pulse: the entrance, then a click on Outerwear, a search for "parka", the product's orders, one order and back](docs/images/store-pulse-hero.gif)
 
@@ -17,7 +17,7 @@ The director visits on Thursday. The dashboard has to "feel alive", "look like
 the movies" and run on the big TV in the lobby. Every card must be clickable,
 but don't overdo it, and no red, because the boss doesn't like red.
 
-This skill is for you.
+This skill is for you. It makes the board look like mission control, not a casino.
 
 ## What usually happens
 
