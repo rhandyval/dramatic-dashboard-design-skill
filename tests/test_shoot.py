@@ -64,6 +64,18 @@ class ShootTests(unittest.TestCase):
             self.assertIn("$2,345.67", r.stdout)
             self.assertNotIn("ellipsis is intended", r.stdout)
 
+    def test_wide_fonts_exposes_a_number_that_only_fits_in_a_narrow_font(self):
+        with tempfile.TemporaryDirectory() as d:
+            page = os.path.join(d, "font.html")
+            with open(page, "w") as fh:
+                fh.write('<!DOCTYPE html><meta name="viewport" content="width=device-width, initial-scale=1">'
+                         '<style>:root{--hud:"Arial Narrow","Liberation Sans Narrow",monospace}.t{width:110px;overflow:hidden;white-space:nowrap;font:700 30px/1 var(--hud)}</style>'
+                         '<body><div class="t">$141.17</div></body>')
+            r = self.run_shoot(page, "--check", "--wide-fonts", "--sizes", "1512x800", "--out", d, "--cards", "p")
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("cut off sideways", r.stdout)
+            self.assertTrue(any(f.endswith("-wide.png") for f in os.listdir(d)))
+
     def test_soak_catches_numbers_going_stale(self):
         with tempfile.TemporaryDirectory() as d:
             page = os.path.join(d, "stale.html")

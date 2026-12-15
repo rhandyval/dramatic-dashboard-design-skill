@@ -105,6 +105,7 @@ python3 scripts/drama_audit.py <board files>                 # no errors allowed
 python3 scripts/shoot.py <board.html or URL> --check         # 4 sizes, exact viewports
 python3 scripts/shoot.py <board.html or URL> --check --still --sizes 1512x800
 python3 scripts/shoot.py <board.html or URL> --check --soak 60 --sizes 1512x800
+python3 scripts/shoot.py <board.html or URL> --check --wide-fonts --sizes 1366x768,390x844
 ```
 Open the screenshots and go through `references/review-checklist.md`. Fix, then
 shoot again. "The code looks right" is not verification. Many layout bugs show
@@ -172,7 +173,7 @@ holds on the next board.
 | Path | What it does |
 |---|---|
 | `scripts/drama_audit.py` | Static audit of HTML/CSS/JS: neon, frantic or too many loops, no reduced motion, no visibility pause, red overuse, missing focus styles, radar, CDN requests, one-screen mode. `--json`, `--strict`. |
-| `scripts/shoot.py` | Exact-viewport screenshots through the DevTools protocol, using the Chrome/Edge/Chromium already installed. `--check` reports overflow, overlaps, content spilling out of its box, text cut off sideways, JS errors, broken text and `Board.selfTest()`. `--soak N` keeps checking for N seconds. `--still`, `--scale 2`, `--full`, URL `#hash` deep links. |
+| `scripts/shoot.py` | Exact-viewport screenshots through the DevTools protocol, using the Chrome/Edge/Chromium already installed. `--check` reports overflow, overlaps, content spilling out of its box, text cut off sideways, JS errors, broken text and `Board.selfTest()`. `--soak N` keeps checking for N seconds; `--wide-fonts` renders as a Linux TV box without your fonts would. `--still`, `--scale 2`, `--full`, URL `#hash` deep links. |
 | `templates/board.html` | A complete one-file starter: hero ring, tiles, treemap with spotlight, trend, live feed, stage strip, rankings, detail window with search and breadcrumbs, `VIEWS` predicates with every number registered for `selfTest`, an honest-rate demo stream, focus kept across re-renders, reduced-motion and hidden-tab handling, `#open=view&q=search` deep links. |
 
 ## Reference map

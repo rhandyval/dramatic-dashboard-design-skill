@@ -353,6 +353,10 @@ button { font: inherit; color: inherit; }
   .db-feed { max-height: 360px; }
 }
 @media (max-width: 700px) {
+  .gx-alarm { flex-wrap: wrap; }
+  .gx-alarm .gx-link { flex: 1 1 auto; min-width: 0; }
+  .gx-alarm-items { order: 3; flex: 1 1 100%; flex-wrap: wrap; white-space: normal; }
+  .gx-alarm-i { flex: 1 1 100%; text-align: left; }
   .db-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'gg' 'am' 'tl' 'fd' 'st' 'r1' 'r2' 'r3'; }
   .db-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .db-ring { width: 88px; }

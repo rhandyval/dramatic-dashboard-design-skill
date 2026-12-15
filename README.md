@@ -89,8 +89,9 @@ To run them on the web, enable GitHub Pages for the repository (Settings → Pag
   result opens its record. The card number equals the detail total.
 - **Verification before showing.** A static audit, screenshots at four real
   sizes, checks for overflow, overlaps, cut-off text and JS errors, a
-  reduced-motion pass, and a soak test that keeps the numbers honest while the
-  board runs live.
+  reduced-motion pass, a soak test that keeps the numbers honest while the
+  board runs live, and a pass with wide fallback fonts, because the lobby TV
+  runs on a Linux stick that has never heard of your font.
 
 The rules come from many rounds of "not dramatic enough" and "now it's too much"
 on a real operations dashboard.

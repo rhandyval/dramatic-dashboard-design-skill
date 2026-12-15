@@ -446,12 +446,20 @@ button { font: inherit; color: inherit; }
   }
 
   /* count up from what the screen showed last (0 the first time) */
+  /* a big number shrinks to fit its box when the fallback font is wider than the design
+     font (a Linux TV box without DIN or Bahnschrift); check with shoot.py --wide-fonts */
+  function fitNum(el) {
+    el.setAttribute('data-fit', '');
+    el.style.fontSize = '';
+    if (el.scrollWidth > el.clientWidth + 1) el.style.fontSize = Math.floor(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth / el.scrollWidth) + 'px';
+  }
   function countUp(el, key, to, fmt) {
     fmt = fmt || num;
     var from = state.shown[key] != null ? state.shown[key] : 0;
     state.shown[key] = to;
     el.dataset.count = String(to);
-    if (still() || from === to || document.hidden) { el.textContent = fmt(to); return; }
+    el.textContent = fmt(to); fitNum(el);   // size the box for the final value first
+    if (still() || from === to || document.hidden) return;
     var t0 = performance.now(), dur = 1100, token = {};
     el._countUp = token;
     (function step(t) {
@@ -933,7 +941,7 @@ button { font: inherit; color: inherit; }
     load(); schedule(); spotNext();
   });
   var resizeT = null;
-  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { [R.r1, R.r2, R.r3].forEach(fitRows); }, 150); });
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { [R.r1, R.r2, R.r3].forEach(fitRows); document.querySelectorAll('[data-fit]').forEach(fitNum); }, 150); });
   /* the treemap redraws whenever its own box changes size (layout settling, resize, zoom) */
   /* boxes that are measured re-lay themselves out whenever their own size changes
      (layout settling, an alarm banner appearing, resize, zoom), not only on window resize */

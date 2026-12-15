@@ -89,6 +89,12 @@ and backups.
 `python3 scripts/shoot.py board.html --check` takes screenshots at all four sizes
 and reports overflow, overlap and JS errors.
 
+Wallboards often run on a Linux TV stick or kiosk that has none of your fonts, so
+the HUD numbers fall back to a much wider face. Run the check once more with
+`--wide-fonts` (it swaps the `--hud` and `--ui` tokens for Verdana) and make the
+board survive it: big numbers shrink to fit their box (`fitNum` in the starter),
+banners and chip rows wrap on phones, and nothing is pushed off screen.
+
 ## Wallboard navigation
 
 - **The menu is a drawer, closed by default.** ☰ opens it over the page; it never

@@ -9,6 +9,7 @@ below 500 px and loses height to window chrome). Standard library only, Python 3
     python3 shoot.py http://localhost:3000/ops     # a running app works too
     python3 shoot.py board.html --check            # + overflow / overlap / spill / JS errors / selfTest
     python3 shoot.py board.html --check --soak 60  # + re-run Board.selfTest() every 2 s for 60 s
+    python3 shoot.py board.html --check --wide-fonts  # as a Linux TV box without your fonts shows it
     python3 shoot.py board.html --still            # with prefers-reduced-motion: reduce
     python3 shoot.py board.html --sizes 1512x800,1920x1080 --scale 2 --out shots/
     python3 shoot.py "board.html#open=p1"          # a deep link (opens a detail window)
@@ -50,6 +51,14 @@ CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
 ]
 NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "microsoft-edge", "msedge"]
+
+# --wide-fonts: replace the --hud and --ui font tokens with a wide fallback, the way a
+# Linux kiosk or TV stick without DIN/Bahnschrift/Roboto Condensed renders the board.
+WIDE_FONTS = r"""(function () {
+  var css = ':root:root{--hud:Verdana,"DejaVu Sans",sans-serif!important;--ui:Verdana,"DejaVu Sans",sans-serif!important}';
+  function add() { if (!document.documentElement) return false; var st = document.createElement('style'); st.textContent = css; document.documentElement.appendChild(st); return true; }
+  if (!add()) new MutationObserver(function (m, o) { if (add()) o.disconnect(); }).observe(document, { childList: true });
+})();"""
 
 PROBE = r"""(function (sel) {
   var d = document.documentElement, W = innerWidth, H = innerHeight, out = { w: W, h: H };
@@ -333,6 +342,7 @@ def main(argv=None):
     ap.add_argument("--scale", type=float, default=1, help="device scale factor, 2 for retina-sharp images")
     ap.add_argument("--wait", type=int, default=3500, help="ms to wait after load, so entrance animations finish")
     ap.add_argument("--still", action="store_true", help="emulate prefers-reduced-motion: reduce")
+    ap.add_argument("--wide-fonts", action="store_true", help="swap the --hud/--ui font tokens for a wide fallback (Verdana), as a Linux TV box without your fonts would show it")
     ap.add_argument("--check", action="store_true", help="also report overflow, overlaps, JS errors, selfTest")
     ap.add_argument("--soak", type=int, default=0, help="with --check: keep the page open N seconds, re-running Board.selfTest() every 2 s (catches numbers going stale between polls)")
     ap.add_argument("--full", action="store_true", help="capture the full page height, not just the viewport")
@@ -359,6 +369,8 @@ def main(argv=None):
         proc, port = start_browser(chrome, profile)
         cdp = CDP(page_ws(port))
         cdp.call("Page.enable")
+        if args.wide_fonts:
+            cdp.call("Page.addScriptToEvaluateOnNewDocument", {"source": WIDE_FONTS})
         cdp.call("Runtime.enable")
         cdp.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce" if args.still else "no-preference"}]})
         for w, h in parse_sizes(args.sizes):
@@ -380,7 +392,7 @@ def main(argv=None):
                 cs = m.get("cssContentSize") or m.get("contentSize")
                 shot.update({"captureBeyondViewport": True, "clip": {"x": 0, "y": 0, "width": w, "height": max(h, cs["height"]), "scale": 1}})
             data = cdp.call("Page.captureScreenshot", shot)["data"]
-            name = "%s-%dx%d%s.png" % (base, w, h, "-still" if args.still else "")
+            name = "%s-%dx%d%s%s.png" % (base, w, h, "-still" if args.still else "", "-wide" if args.wide_fonts else "")
             out = os.path.abspath(os.path.join(args.out, name))
             with open(out, "wb") as fh:
                 fh.write(base64.b64decode(data))

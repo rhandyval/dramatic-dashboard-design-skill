@@ -10,6 +10,7 @@ python3 scripts/drama_audit.py path/to/board.html          # or the CSS/JS folde
 python3 scripts/shoot.py path/to/board.html --check        # 1512x800, 1366x768, 1920x1080, 390x844
 python3 scripts/shoot.py path/to/board.html --check --still --sizes 1512x800   # reduced-motion mode
 python3 scripts/shoot.py path/to/board.html --check --soak 60 --sizes 1512x800  # numbers stay true for a minute
+python3 scripts/shoot.py path/to/board.html --check --wide-fonts --sizes 1366x768,390x844  # a TV box without your fonts
 ```
 
 `shoot.py` takes a file or a URL (a running app works), sets exact viewports
