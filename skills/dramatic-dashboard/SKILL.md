@@ -1,6 +1,6 @@
 ---
 name: dramatic-dashboard
-description: Use when building, restyling or reviewing a dashboard, wallboard, NOC/SOC/ops screen, KPI or monitoring board, big-screen status display or one-page summary that should look dramatic, alive, impressive or "cool", and when feedback on one says it is flat, boring, static, not dramatic enough, too much, too neon or glowing, tacky, too red, does not fit the screen, or that its cards should be clickable with searchable details. Applies to plain HTML/CSS/JS and to React, Vue, Svelte or server-rendered pages.
+description: Use when designing, building, restyling or reviewing a dashboard, wallboard, NOC/SOC/ops screen, KPI or monitoring board, big-screen status display or one-page summary that should look dramatic, alive, impressive or "cool", and when feedback on one says it is flat, boring, static, not dramatic enough, too much, too neon or glowing, tacky, too red, does not fit the screen, or that its cards should be clickable with searchable details. Applies to plain HTML/CSS/JS and to React, Vue, Svelte or server-rendered pages.
 ---
 
 # Dramatic Dashboard

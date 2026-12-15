@@ -1,5 +1,7 @@
 <h3 align="center">Dramatic enough for your boss's boss.<br>Honest enough that you can still look the auditor in the eye.</h3>
 
+<p align="center">A <b>dashboard design skill</b> for Claude Code: boards that move, fit one screen and still add up.</p>
+
 <div align="center">
 
 <img src="docs/images/store-pulse-hero.gif" width="100%" alt="Store pulse: the entrance, then a click on Outerwear, a search for parka, the product's orders, one order and back">
