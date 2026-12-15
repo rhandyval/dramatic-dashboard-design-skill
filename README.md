@@ -1,14 +1,6 @@
 <div align="center">
 
-# Dramatic Dashboard Skill
-
-### Dramatic enough for your boss's boss.<br>Honest enough that you can still look the auditor in the eye.
-
-[![Tests](https://github.com/rhandyval/dramatic-dashboard-skill/actions/workflows/test.yml/badge.svg)](https://github.com/rhandyval/dramatic-dashboard-skill/actions/workflows/test.yml)
-![Claude Code skill](https://img.shields.io/badge/Claude%20Code-skill-d97757)
-![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-3776ab)
-![No dependencies](https://img.shields.io/badge/dependencies-none-2fe6a6)
-![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+<img src="docs/images/banner.png" width="100%" alt="Dramatic Dashboard Skill. Dramatic enough for your boss's boss. Honest enough that you can still look the auditor in the eye.">
 
 <img src="docs/images/store-pulse-hero.gif" width="100%" alt="Store pulse: the entrance, then a click on Outerwear, a search for parka, the product's orders, one order and back">
 
@@ -259,6 +251,7 @@ evals/                          prompts and fixtures for testing the skill end t
 tests/                          unit tests for the scripts, Chrome checks for the template and examples
 tools/package_skill.py          zips the skill for Claude.ai
 tools/record_demo.py            records a board in headless Chrome into the GIFs above
+tools/render_banner.py          renders docs/banner/banner.html into the README banner
 ```
 
 </details>
