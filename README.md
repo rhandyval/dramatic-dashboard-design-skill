@@ -1,5 +1,3 @@
-<h1 align="center">Dramatic Dashboard Skill</h1>
-
 <h3 align="center">Dramatic enough for your boss's boss.<br>Honest enough that you can still look the auditor in the eye.</h3>
 
 <div align="center">
