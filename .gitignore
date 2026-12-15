@@ -1,0 +1,8 @@
+.DS_Store
+__pycache__/
+*.pyc
+shots/
+dist/
+.drama-check-*.html
+docs/superpowers/
+.claude/

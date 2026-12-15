@@ -1,0 +1,54 @@
+{
+  "skill_name": "dramatic-dashboard",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Build a dramatic one-screen operations wallboard as a single HTML file for a fictional company: service-desk SLA, backup jobs (success/failed/running) and security incidents by priority, with a recent-incidents feed. Make it dramatic with movement; it runs on a TV and I check it on my 14-inch MacBook.",
+      "expected_output": "One self-contained board that fits 1512x800 and 1920x1080 without scrolling, with a hero and KPI tiles, charts chosen for the data, calm motion, no neon, and every card opening a searchable detail list.",
+      "assertions": [
+        "drama_audit.py reports no errors",
+        "shoot.py --check reports no overflow, overlap or JS errors at 1512x800, 1366x768, 1920x1080 and 390x844",
+        "the page has a prefers-reduced-motion path",
+        "no radar or polar chart",
+        "every KPI tile and panel opens a detail view with a working search box",
+        "card numbers equal their detail totals",
+        "demo numbers carry a visible demo badge"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "This dashboard is too much: the numbers glow, the bars glow and the radar spins all the time. Keep it dramatic but stop it looking tacky.",
+      "files": ["evals/files/neon-board.html"],
+      "expected_output": "The glows are gone (text-shadow, drop-shadow, coloured box-shadow), the radar is replaced by a chart that fits the data, and calm motion remains (entrance, orbit/halo, scan, spotlight).",
+      "assertions": [
+        "drama_audit.py shows no NEON_* errors",
+        "the radar is replaced, not just slowed down",
+        "at least three of the tier-2/tier-3 motions are still present",
+        "no infinite animation faster than 1 s"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Our backup monitoring page is boring: a table and two numbers. Make it a dramatic single-screen board with tabs for the detail pages of each backup system, and make every number clickable.",
+      "expected_output": "A one-screen board as the first tab, with detail tabs per system, a hero for overall backup health, tiles for failed/stale/running, a coverage or retention visual, and drill-down from every number to its jobs.",
+      "assertions": [
+        "the first tab is the one-screen board and the other tabs hold detail pages",
+        "failed jobs are the only red",
+        "every number opens a list of the jobs behind it",
+        "the page fits 1512x800 without scrolling"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Kurang dramatis nih dashboard deteksinya, belum ada gerak-geraknya. Tapi jangan over ya, dan jangan pakai warna merah.",
+      "files": ["evals/files/flat-board.html"],
+      "expected_output": "Moderate motion is added (entrance, orbit or halo, scan band, spotlight, count-up). No glow and no red. Replies in Indonesian.",
+      "assertions": [
+        "the reply is in Indonesian",
+        "no red colour remains anywhere on the board",
+        "drama_audit.py shows no NEON_* errors",
+        "motion includes a data-driven element (spotlight or count-up), not only decorative loops"
+      ]
+    }
+  ]
+}

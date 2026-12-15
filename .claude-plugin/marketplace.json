@@ -1,0 +1,18 @@
+{
+  "name": "dramatic-dashboard-skill",
+  "owner": { "name": "rhandyval" },
+  "metadata": {
+    "description": "The dramatic-dashboard skill for Claude Code",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "dramatic-dashboard",
+      "source": "./",
+      "description": "Design and build dramatic, one-screen dashboards and wallboards: calm motion instead of neon, charts chosen for the data, and every number clickable down to the record.",
+      "version": "1.0.0",
+      "category": "design",
+      "strict": true
+    }
+  ]
+}

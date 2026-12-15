@@ -1,0 +1,1573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel Outfitters · Store Pulse</title>
+<!--
+  Store Pulse: the live sales wallboard of Kestrel Outfitters, a fictional outdoor-gear shop.
+  One self-contained file: inline CSS and JS, no build step, no network requests.
+
+  Brief
+    question   Will we hit today's revenue target, and is checkout healthy right now?
+    runs on    an office TV (1920x1080) and laptops (1512x800); refreshes every 30 s
+    data       generated in the page from a fixed seed and a pinned demo clock, so every
+               load shows the same numbers; labelled "Demo data" in the header. The demo day:
+               a 10:00 holiday email puts revenue ahead of plan, but since 11:00 shoppers
+               stall between checkout and payment (amber: watch, not act now). Live, the shop
+               keeps running at the model's own rate (about one order every 2 min mid-afternoon),
+               brought in by the 30 s poll; carts count as abandoned after 30 idle minutes
+    critical   the only red: payments failing (>= 5 % of payment attempts declined in the
+               last 30 min, at least 5 declines) or no order for 20 min between 07:00 and
+               23:00. Being behind target is amber ("watch"), never red. The demo shows
+               no red; add #demo=declines to the URL to see the red state.
+    language   English, USD
+
+  Zone map (12 columns)
+  ┌ header: ● STORE PULSE · Kestrel Outfitters · Demo · [Today 7 days 30 days] · updated ──────── refresh line ┐
+  ├ (alarm banner, only while something is critical: ● PAYMENTS FAILING · 13 declined … [Acknowledge]) ──────┤
+  ├ hero: revenue vs target (5/12) ──────┬ tiles: orders · conversion · AOV · refunds · carts abandoned (7/12) ──┤ answer
+  ├ revenue by category (5/12) ──────────┬ revenue & orders (4/12) ─────────┬ live orders (3/12) ──────────────┤ what + when
+  ├ checkout funnel: sessions → viewed → cart → checkout → payment → ordered (12/12) ─────────────────────────┤ how far
+  └ top products (4/12) ─────────────────┴ top regions (4/12) ──────────────┴ traffic sources (4/12) ──────────┘ which / where
+
+  Visual per panel (question → data shape → visual)
+    on target?               value vs target + split    hero ring = the target: device segments, pace tick, dashed projection
+    what is selling?         share of revenue, 9 cats   squarified treemap, tint = change vs last week; a tile opens its products
+    how is the day going?    2 series over time         two small multiples (revenue line + last-week ghost, orders), no dual axis
+    what just sold?          event stream               live feed; new rows flash once
+    where do buyers drop?    ordered stages             stage strip with step rates; only the worst leak pulses (amber)
+    which / where / channel  rankings                   horizontal bars
+-->
+<style>
+:root {
+  --bg: #070a17; --bg-2: #11163a;
+  --panel: rgba(13, 17, 37, .88); --panel-solid: #0e1228;
+  --line: rgba(160, 166, 235, .13); --line-2: rgba(160, 166, 235, .27);
+  --text: #eceefb; --dim: #8c93b6; --faint: #5f668c;
+  --ok: #34e0a1;     /* ahead of pace, growing, better than last week */
+  --in: #a594ff;     /* the one interaction accent (iris): focus, active chip, refresh line; also the revenue series */
+  --sky: #5cc8ff;    /* second series: orders, sessions */
+  --flat: #7d8bb0;   /* neutral: about the same as last week */
+  --p3: #f5b13a;     /* watch: behind pace, slipping, the worst funnel leak */
+  --p1: #ff4d5e;     /* critical, act now: payments failing or orders stopped. The only red */
+  --hud: 'Chakra Petch', 'DIN Alternate', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --ui: Inter, 'SF Pro Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --gap: clamp(8px, 1.1vh, 14px);
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: radial-gradient(120% 90% at 50% 0%, var(--bg-2), var(--bg) 62%); color: var(--text); font: 400 14px/1.4 var(--ui); }
+body::after { /* slow aurora: depth, not decoration */
+  content: ''; position: fixed; inset: -15%; z-index: -1; pointer-events: none;
+  background: radial-gradient(36% 30% at 18% 30%, rgba(165, 148, 255, .06), transparent 70%), radial-gradient(34% 30% at 82% 72%, rgba(52, 224, 161, .045), transparent 70%);
+  animation: db-aurora 36s ease-in-out infinite alternate;
+}
+button { font: inherit; color: inherit; }
+.db-app { display: flex; flex-direction: column; gap: var(--gap); padding: clamp(8px, 1.3vh, 16px) clamp(10px, 1.2vw, 22px); min-height: 100vh; }
+
+/* ── head ─────────────────────────────────────────────────────────────── */
+.db-head { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.db-head h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 clamp(.9rem, 1.9vh, 1.15rem)/1.2 var(--hud); letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
+.db-zone { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.db-zone::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--ok); animation: db-ping 2s ease-out infinite; }
+.db-src { font: 500 .74rem/1.3 var(--mono); color: var(--dim); white-space: nowrap; }
+.db-demo { font: 600 .62rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--p3); padding: 4px 7px; border-radius: 5px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p3) 45%, transparent); white-space: nowrap; }
+.db-stamp { margin-left: auto; font: 500 .72rem/1.3 var(--mono); color: var(--faint); white-space: nowrap; }
+.db-refresh { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; }
+.db-refresh i { display: block; height: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, rgba(165, 148, 255, .12), var(--in)); }
+.db-refresh.is-run i { animation: db-fill var(--poll, 30s) linear both; }
+.db-chips { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+.db-chip { font: 600 .66rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); background: none; border: 0; border-radius: 999px; padding: 6px 11px; cursor: pointer; }
+.db-chip:hover { color: var(--text); }
+.db-chip.active { color: var(--text); background: rgba(165, 148, 255, .16); box-shadow: inset 0 0 0 1px rgba(165, 148, 255, .42); }
+/* the alarm: a flat banner under the header while something is critical. No glow, no flashing edges */
+.sp-alarm { --c: var(--p1); flex: none; display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px; border-radius: 10px; border-left: 3px solid var(--c); background: color-mix(in srgb, var(--c) 14%, var(--panel-solid)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); animation: sp-alarm-in .5s var(--ease-out) both; }
+.sp-alarm[hidden] { display: none; }
+.sp-alarm-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 4px 0; border: 0; background: none; color: var(--text); font: 500 clamp(.7rem, 1.35vh, .84rem)/1.3 var(--ui); text-align: left; cursor: pointer; }
+.sp-alarm-open b { flex: none; font: 700 clamp(.6rem, 1.15vh, .72rem)/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: color-mix(in srgb, var(--c) 60%, #fff); }
+.sp-alarm-open span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-alarm-open:hover span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+.sp-alarm-ack { flex: none; padding: 5px 10px; border: 0; border-radius: 7px; cursor: pointer; font: 600 .62rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text); background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px var(--line-2); }
+.sp-alarm-ack:hover { background: rgba(255, 255, 255, .1); }
+@keyframes sp-alarm-in { from { opacity: 0; transform: translateY(-8px); } }
+
+/* ── board grid ───────────────────────────────────────────────────────── */
+.db-board { display: grid; gap: var(--gap); grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-areas:
+    'gg gg gg gg gg gg gg gg gg gg gg gg'
+    'am am am am am tl tl tl tl fd fd fd'
+    'st st st st st st st st st st st st'
+    'r1 r1 r1 r1 r2 r2 r2 r2 r3 r3 r3 r3'; }
+.db-panel { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: clamp(8px, 1.2vh, 14px) clamp(12px, 1vw, 16px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.db-ph { flex: none; display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: clamp(4px, .8vh, 10px); min-width: 0; }
+.db-ph h2 { margin: 0; font: 600 clamp(.74rem, 1.45vh, .9rem)/1.3 var(--ui); white-space: nowrap; }
+.db-ph-r { display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.db-ph small { font: 500 clamp(.6rem, 1.12vh, .74rem)/1.3 var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.db-more { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .02); color: var(--dim); font: 600 .64rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; transition: color .2s ease, border-color .2s ease, background-color .2s ease; }
+.db-panel:hover .db-more, .db-more:hover { color: var(--text); border-color: rgba(165, 148, 255, .5); background: rgba(165, 148, 255, .1); }
+.db-chev { width: 12px; height: 12px; transition: transform .2s ease; }
+.db-panel:hover .db-more .db-chev { transform: translateX(2px); }
+
+/* every card opens its details */
+.is-click { cursor: pointer; transition: border-color .25s ease, box-shadow .3s ease, transform .25s ease, background-color .25s ease; }
+.db-panel:hover, .db-tile.is-click:hover, .db-hero.is-click:hover { border-color: var(--line-2); box-shadow: 0 14px 30px -24px rgba(0, 0, 0, .9); }
+.db-tile.is-click:hover, .db-hero.is-click:hover { transform: translateY(-1px); }
+.db-go { position: absolute; top: 9px; right: 9px; z-index: 2; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--dim); background: rgba(255, 255, 255, .04); opacity: 0; transform: translateX(-3px); transition: opacity .2s ease, transform .2s ease; pointer-events: none; }
+.db-go .db-chev { width: 11px; height: 11px; }
+.is-click:hover > .db-go, .is-click:focus-visible > .db-go { opacity: 1; transform: none; color: var(--text); }
+.is-click:focus-visible, .db-chip:focus-visible, .db-more:focus-visible, .sp-alarm button:focus-visible, .db-tm-tile:focus-visible, .sp-step:focus-visible, .sp-sub-click:focus-visible, .dt :focus-visible { outline: 2px solid var(--in); outline-offset: 1px; }
+
+/* ── hero: revenue against the target ─────────────────────────────────── */
+.db-gauges { grid-area: gg; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--gap); }
+.db-hero { --c: var(--ok); position: relative; overflow: hidden; display: flex; align-items: center; gap: clamp(12px, 1.2vw, 22px); min-width: 0; padding: clamp(8px, 1.3vh, 16px) clamp(14px, 1.3vw, 24px); border-radius: 16px; background: var(--panel); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03), 0 24px 60px -30px rgba(0, 0, 0, .9); }
+.db-hero.tone-p3 { --c: var(--p3); }
+.db-hero::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px; background: var(--c); }
+.db-hero::after { content: ''; position: absolute; inset: -60% auto auto -12%; width: 46%; height: 220%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 7%, transparent), transparent 70%); }
+.sp-ring { position: relative; z-index: 1; flex: none; width: clamp(58px, 11vh, 112px); height: auto; overflow: visible; }
+.sp-ring-track { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 10; }
+.sp-seg { fill: none; stroke-width: 10; transition: stroke-dasharray 1s var(--ease-out), stroke-dashoffset 1s var(--ease-out); }
+.sh-1 { --s: var(--c); } .sh-2 { --s: color-mix(in srgb, var(--c) 58%, #1b2148); } .sh-3 { --s: color-mix(in srgb, var(--c) 32%, #1b2148); }
+.sp-seg.sh-1, .sp-seg.sh-2, .sp-seg.sh-3 { stroke: var(--s); }
+.sp-proj { fill: none; stroke: var(--c); stroke-width: 3; stroke-dasharray: 1.2 3.6; stroke-linecap: round; opacity: .6; }
+.sp-tick { stroke: var(--text); stroke-width: 2.4; stroke-linecap: round; }
+.sp-ring-pct { font: 700 23px/1 var(--hud); fill: var(--text); text-anchor: middle; font-variant-numeric: tabular-nums; }
+.sp-ring-sub { font: 600 7.5px/1 var(--mono); fill: var(--dim); text-anchor: middle; letter-spacing: .12em; text-transform: uppercase; }
+.sp-ring-halo { fill: none; stroke: var(--c); stroke-width: 1; stroke-dasharray: 2 7; opacity: .22; transform-box: view-box; transform-origin: 60px 60px; animation: db-spin 60s linear infinite reverse; }
+.sp-orbit { transform-box: view-box; transform-origin: 60px 60px; animation: db-spin 7s linear infinite; }
+.sp-orbit circle { fill: var(--c); }
+.db-hero-text { position: relative; z-index: 1; min-width: 0; flex: 1 1 auto; }
+.db-k { font: 600 clamp(.58rem, 1.1vh, .72rem)/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-big { display: block; margin: clamp(2px, .4vh, 6px) 0 clamp(1px, .3vh, 4px); font: 700 clamp(1.8rem, min(6.4vh, 3.4vw), 4.2rem)/1 var(--hud); letter-spacing: .02em; color: var(--c); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-big.is-long { font-size: clamp(1.5rem, min(5.2vh, 2.6vw), 3.3rem); }
+.sp-of { font: 500 clamp(.6rem, 1.15vh, .78rem)/1.3 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sp-of b { color: var(--text); font-weight: 600; }
+.db-hero-sub { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-top: clamp(3px, .6vh, 8px); font-size: clamp(.62rem, 1.2vh, .8rem); color: var(--dim); }
+.db-pchip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); border-radius: 4px; }
+.db-pchip i { width: 8px; height: 8px; border-radius: 2px; background: var(--s); }
+.db-pchip.is-zero i { background: var(--faint); }
+.db-pchip b { color: var(--text); font-weight: 600; }
+.sp-sub-click { cursor: pointer; }
+.sp-sub-click:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.sp-stack { position: relative; z-index: 1; flex: none; display: grid; gap: clamp(3px, .8vh, 9px); padding-left: clamp(10px, 1vw, 18px); border-left: 1px solid var(--line); min-width: 0; }
+.sp-stat-k { font: 600 clamp(.54rem, 1vh, .66rem)/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.sp-stat-v { font: 700 clamp(.82rem, 2vh, 1.25rem)/1.15 var(--hud); color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sp-stat-v small { margin-left: 5px; font: 600 .62em/1 var(--mono); color: var(--dim); }
+.sp-stat-v.is-tone { color: var(--c); }
+.db-sheen { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.db-sheen::before { content: ''; position: absolute; top: -30%; bottom: -30%; left: 0; width: 32%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .03) 50%, transparent); transform: translateX(-130%) skewX(-14deg); animation: db-sheen 9s ease-in-out infinite 1.6s; }
+
+/* ── tiles: white numbers, the state sits in the accent and the bullet ── */
+.db-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gap); min-width: 0; }
+.db-tile { --c: var(--flat); position: relative; min-width: 0; display: flex; flex-direction: column; padding: clamp(7px, 1.2vh, 14px) clamp(9px, .9vw, 15px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.db-tile::before { content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 2px; border-radius: 2px; background: var(--c); }
+.tone-ok { --c: var(--ok); } .tone-p3 { --c: var(--p3); } .tone-flat { --c: var(--flat); } .tone-in { --c: var(--in); } .tone-sky { --c: var(--sky); } .tone-p1 { --c: var(--p1); }
+.db-tile-k { display: flex; align-items: center; gap: 7px; font: 600 clamp(.56rem, 1.08vh, .7rem)/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-tile-v { margin: clamp(2px, .5vh, 6px) 0 clamp(2px, .4vh, 4px); font: 700 clamp(1.3rem, 4.2vh, 2.8rem)/1.05 var(--hud); color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-tile.tone-ok .db-tile-v, .db-tile.tone-p3 .db-tile-v { color: var(--c); }   /* the number takes the tile colour only when the change is beyond noise */
+.db-tile-s { font-size: clamp(.6rem, 1.12vh, .74rem); line-height: 1.35; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-tile-s b { font-family: var(--mono); font-weight: 600; color: var(--text); }
+.db-tile-s b.sp-d { color: var(--c); }
+.sp-bullet { position: relative; flex: none; margin-top: auto; padding-top: 7px; height: 4px; box-sizing: content-box; }
+.sp-bullet::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, .06); }
+.sp-bullet i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 3px; background: var(--c); transform: scaleX(0); transform-origin: left; transition: transform 1.2s var(--ease-out); }
+.sp-bullet b { position: absolute; bottom: -3px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: .75; left: var(--t, 0); transition: left 1.2s var(--ease-out); }
+.sp-beat { position: relative; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.sp-beat::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--c); animation: db-ping 1.6s ease-out infinite; }
+
+/* ── treemap ──────────────────────────────────────────────────────────── */
+.db-map { grid-area: am; }
+.db-tm-body { position: relative; flex: 1 1 auto; min-height: 200px; }
+.db-tm-tile { --c: var(--flat); --fs: 18px; position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 9px 8px; overflow: hidden; text-align: left; cursor: pointer; color: var(--text); border-radius: 8px; border: 1px solid color-mix(in srgb, var(--c) 30%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 15%, #0d1228), color-mix(in srgb, var(--c) 7%, #0b0f22)); transition: background-color .25s ease, border-color .25s ease; }
+.db-tm-tile:hover, .db-tm-tile:focus-visible, .db-tm-tile.is-spot { z-index: 2; border-color: color-mix(in srgb, var(--c) 85%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 24%, #0d1228), color-mix(in srgb, var(--c) 11%, #0b0f22)); }
+.db-tm-name { max-width: 100%; font-size: clamp(.6rem, 1.15vh, .78rem); font-weight: 600; line-height: 1.25; color: rgba(236, 238, 251, .92); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-tm-n { font: 700 var(--fs)/1 var(--hud); color: color-mix(in srgb, var(--c) 50%, #fff); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-tm-d { margin-top: auto; font: 600 clamp(.56rem, 1.05vh, .7rem)/1.2 var(--mono); color: color-mix(in srgb, var(--c) 80%, #fff); white-space: nowrap; }
+.db-tm-tile.is-calm .sp-tm-d { color: var(--dim); }
+.db-tm-tile.is-small { padding: 4px 6px 5px; justify-content: center; }
+.db-tm-tile.is-small .db-tm-name { -webkit-line-clamp: 1; font-size: .58rem; }
+.db-tm-tile.is-small .sp-tm-d { margin-top: 1px; }
+.db-tm-tile.is-narrow .db-tm-name { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.db-tm-tile.is-short { justify-content: flex-start; }
+.db-tm-tile.is-short .sp-tm-d { display: none; }
+.db-tm-tile.is-tiny { padding: 3px 6px; justify-content: center; }
+.db-tm-tile.is-tiny .db-tm-name, .db-tm-tile.is-tiny .sp-tm-d { display: none; }
+.db-tm-tile.is-line { flex-direction: row; align-items: center; justify-content: flex-start; gap: 7px; padding: 0 8px; }   /* too short to stack: name and value on one line */
+.db-tm-tile.is-line .db-tm-name { flex: 0 1 auto; min-width: 0; display: block; white-space: nowrap; text-overflow: ellipsis; }
+.db-tm-tile.is-line .db-tm-n { flex: none; }
+.db-tm-tile.is-line .sp-tm-d { display: none; }
+.db-tm-tile.is-sliver { padding: 0; border-radius: 3px; }   /* too thin for any label: the title and aria-label carry it */
+.db-tm-tile.is-sliver .db-tm-name, .db-tm-tile.is-sliver .db-tm-n, .db-tm-tile.is-sliver .sp-tm-d { display: none; }
+.db-tm-tile.is-rest { border-style: dashed; background: repeating-linear-gradient(135deg, rgba(140, 147, 182, .07) 0 6px, transparent 6px 12px), rgba(13, 17, 37, .8); }
+.db-tm-cap { flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 3px 9px; height: 1.9em; margin-top: 6px; font-size: clamp(.62rem, 1.18vh, .78rem); color: var(--dim); white-space: nowrap; overflow: hidden; }
+.db-tm-cap b { color: var(--text); font-family: var(--hud); font-size: 1.1em; }
+.db-tm-cap .sp-cap-top { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.db-pill { --c: var(--flat); flex: none; display: inline-grid; place-items: center; min-width: 26px; padding: 2px 6px; border-radius: 5px; font: 700 .64rem/1 var(--mono); color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); white-space: nowrap; }
+
+/* ── trend: two small multiples, one time axis ────────────────────────── */
+.db-trend { grid-area: tl; }
+.db-legend { flex: none; display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 4px; font: 600 clamp(.58rem, 1.08vh, .7rem)/1.3 var(--mono); color: var(--dim); }
+.db-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.db-legend i { width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
+.db-legend i.is-dash { height: 0; border-top: 2px dashed var(--flat); background: none; border-radius: 0; }
+.db-legend b { color: var(--text); }
+.sp-plots { position: relative; flex: 1 1 auto; min-height: 150px; display: grid; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); gap: clamp(6px, 1.2vh, 12px); overflow: hidden; cursor: pointer; }
+.sp-plots::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 7%; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(165, 148, 255, .08), transparent); animation: db-scan 7s linear infinite; }
+.sp-plot { position: relative; min-height: 0; }
+.sp-plot + .sp-plot { border-top: 1px solid var(--line); }
+.db-tl-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.db-tl-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }
+.db-tl-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sp-ghost { fill: none; stroke: var(--flat); stroke-width: 1.5; stroke-dasharray: 4 4; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: .75; }
+.sp-col { fill: var(--sky); opacity: .55; }
+.sp-col.is-part { opacity: .22; }
+.db-tl-y { position: absolute; left: 2px; font: 500 .6rem/1 var(--mono); color: var(--faint); pointer-events: none; transform: translateY(2px); }
+.sp-plot-k { position: absolute; left: 50px; top: 2px; font: 600 .56rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); pointer-events: none; }
+.sp-now { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed rgba(236, 238, 251, .3); pointer-events: none; }
+.db-tl-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(236, 238, 251, .45); pointer-events: none; }
+.db-tl-tip { position: absolute; top: 4px; z-index: 3; min-width: 150px; padding: 6px 8px; border-radius: 8px; background: rgba(7, 10, 23, .96); border: 1px solid var(--line-2); font: 500 .7rem/1.45 var(--mono); color: var(--dim); pointer-events: none; box-shadow: 0 10px 30px -10px #000; white-space: nowrap; }
+.db-tl-tip b { color: var(--text); }
+.db-tl-x { flex: none; position: relative; display: flex; justify-content: space-between; margin-top: 4px; font: 500 .62rem/1.2 var(--mono); color: var(--faint); }
+.db-tl-x.is-days { justify-content: space-around; }
+
+/* ── live feed ────────────────────────────────────────────────────────── */
+.db-feedp { grid-area: fd; }
+.db-live { display: inline-flex; align-items: center; gap: 6px; font: 700 .64rem/1 var(--mono); letter-spacing: .14em; color: var(--ok); }
+.db-live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); animation: db-blink 1.2s steps(2, start) infinite; }
+.db-feed { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+.db-feed > [hidden] { display: none; }
+.db-fi { --c: var(--flat); position: relative; flex: none; display: grid; grid-template-columns: minmax(3.4em, auto) minmax(0, 1fr) auto; align-items: center; gap: 9px; padding: clamp(3px, .6vh, 6px) 6px clamp(3px, .6vh, 6px) 9px; border-radius: 8px; cursor: pointer; transition: background-color .3s ease; }
+.db-fi::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--c); opacity: .8; }
+.db-fi:hover { background: rgba(255, 255, 255, .04); }
+.db-fi.is-new { animation: db-in .7s var(--ease-out) both, db-flash 2.4s ease-out .2s; }
+.sp-fi-amt { font: 700 clamp(.78rem, 1.75vh, 1.05rem)/1 var(--hud); text-align: right; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+.db-fi.is-big .sp-fi-amt { color: var(--in); }
+.db-fi-t { font-size: clamp(.64rem, 1.22vh, .8rem); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-fi-t small { margin-left: 4px; font: 500 .9em var(--mono); color: var(--dim); }
+.db-fi-m { display: flex; gap: 8px; font: 500 clamp(.56rem, 1.02vh, .68rem)/1.4 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; }
+.db-fi-r { font: 500 clamp(.56rem, 1vh, .66rem)/1.25 var(--mono); color: var(--dim); white-space: nowrap; text-align: right; }
+
+/* ── checkout funnel ──────────────────────────────────────────────────── */
+.sp-funnel { grid-area: st; padding-bottom: clamp(6px, .9vh, 10px); }
+.sp-fn-row { --fn: clamp(.95rem, 2.5vh, 1.6rem); position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: start; column-gap: 4px; }
+.sp-fn-line { position: absolute; left: calc(100% / 12); right: calc(100% / 12); top: calc(var(--fn) + 5px + 7px); height: 2px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.sp-fn-line i { position: absolute; top: 0; bottom: 0; width: 12%; background: linear-gradient(90deg, transparent, rgba(165, 148, 255, .65), transparent); animation: db-run 5s cubic-bezier(.45, 0, .55, 1) infinite; }
+.sp-st { --c: var(--in); --heat: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; text-align: center; border-radius: 8px; }
+.sp-st-n { font: 700 var(--fn)/1 var(--hud); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-st-node { position: relative; z-index: 1; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--panel-solid); border: 1.5px solid color-mix(in srgb, var(--c) 75%, transparent); }
+.sp-st-node i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.sp-st-l { font-size: clamp(.62rem, 1.25vh, .8rem); font-weight: 600; line-height: 1.2; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.sp-st-s { font: 500 clamp(.56rem, 1.05vh, .68rem)/1.2 var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.sp-st-s b { color: var(--dim); font-weight: 600; }
+.sp-st:hover .sp-st-l { color: var(--in); }
+.sp-st.is-leak { --c: var(--p3); }
+.sp-st.is-leak .sp-st-n { color: var(--p3); }
+.sp-st.is-leak .sp-st-node { box-shadow: 0 0 0 calc(2px + var(--heat) * 2px) rgba(245, 177, 58, .14); animation: db-pulse calc(3.2s - var(--heat) * 1.2s) ease-in-out infinite; }
+.sp-st.is-crit { --c: var(--p1); }
+.sp-st.is-crit .sp-st-n { color: var(--p1); }
+.sp-st.is-crit .sp-st-node::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 1.5px solid var(--p1); animation: db-ping 1.6s ease-out infinite; }
+.sp-step { position: absolute; z-index: 2; top: calc(var(--fn) + 5px + 8px); transform: translate(-50%, -50%); padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel-solid); color: var(--dim); font: 600 clamp(.56rem, 1.05vh, .68rem)/1.2 var(--mono); white-space: nowrap; cursor: pointer; }
+.sp-step:hover { color: var(--text); border-color: rgba(165, 148, 255, .5); }
+.sp-step.is-leak { color: var(--p3); border-color: color-mix(in srgb, var(--p3) 55%, transparent); background: color-mix(in srgb, var(--p3) 12%, var(--panel-solid)); }
+
+/* ── rankings ─────────────────────────────────────────────────────────── */
+.db-r1 { grid-area: r1; } .db-r2 { grid-area: r2; } .db-r3 { grid-area: r3; }
+.db-rank > [hidden] { display: none; }
+.db-rank { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.db-rk { --c: var(--in); --w: 0; flex: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(40px, .62fr) 52px; align-items: center; column-gap: 8px; padding: clamp(2px, .45vh, 5px) 4px; border-radius: 7px; cursor: pointer; transition: background-color .3s ease; }
+.db-rk:hover { background: rgba(255, 255, 255, .04); }
+.db-rk-i { font: 600 .62rem/1 var(--mono); color: var(--faint); text-align: right; }
+.db-rk-name { min-width: 0; font-size: clamp(.62rem, 1.18vh, .78rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-rk-name small { margin-left: 6px; font: 500 .82em var(--mono); color: var(--faint); }
+.db-rk-bar { position: relative; height: clamp(6px, 1vh, 9px); border-radius: 5px; background: rgba(255, 255, 255, .05); overflow: hidden; }
+.db-rk-bar i { position: absolute; inset: 0; border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, transparent), color-mix(in srgb, var(--c) 85%, transparent)); transform: scaleX(var(--w)); transform-origin: left; transition: transform 1s var(--ease-out); }
+.db-rk-v { font: 700 clamp(.72rem, 1.6vh, 1rem)/1 var(--hud); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.db-none { color: var(--dim); font-size: .8rem; padding: 6px 2px; list-style: none; }
+
+/* ── entering (first view of a range only) ────────────────────────────── */
+.db-board.is-enter .db-hero, .db-board.is-enter .db-panel { animation: db-rise .75s var(--ease-out) both; }
+.db-board.is-enter .db-panel { animation-delay: .2s; }
+.db-board.is-enter .db-tile { animation: db-rise .7s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.db-board.is-enter .db-tm-tile { animation: db-grow .7s var(--ease-out) both; animation-delay: calc(.3s + var(--i, 0) * 60ms); }
+.db-board.is-enter .db-tl-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: db-draw 1.6s cubic-bezier(.4, 0, .2, 1) .5s both; }
+.db-board.is-enter .db-tl-area, .db-board.is-enter .sp-ghost { animation: db-fade 1.2s ease 1s both; }
+.db-board.is-enter .sp-col { transform-box: fill-box; transform-origin: 50% 100%; animation: sp-col .8s var(--ease-out) both; animation-delay: calc(.5s + var(--i, 0) * 25ms); }
+.db-board.is-enter .db-fi, .db-board.is-enter .db-rk { animation: db-in .5s ease-out both; animation-delay: calc(.35s + var(--i, 0) * 45ms); }
+.db-board.is-enter .sp-st { animation: db-rise .5s ease-out both; animation-delay: calc(.3s + var(--i, 0) * 60ms); }
+
+@keyframes db-rise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes db-grow { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+@keyframes db-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+@keyframes db-fade { from { opacity: 0; } }
+@keyframes sp-col { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes db-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes db-draw { to { stroke-dashoffset: 0; } }
+@keyframes db-spin { to { transform: rotate(360deg); } }
+@keyframes db-ping { 0% { transform: scale(1); opacity: .85; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+@keyframes db-sheen { 0% { transform: translateX(-130%) skewX(-14deg); } 30%, 100% { transform: translateX(420%) skewX(-14deg); } }
+@keyframes db-scan { from { transform: translateX(-100%); } to { transform: translateX(1430%); } }
+@keyframes db-run { from { left: -12%; } to { left: 100%; } }
+@keyframes db-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes db-blink { to { visibility: hidden; } }
+@keyframes db-flash { from { background: color-mix(in srgb, var(--c) 26%, transparent); box-shadow: inset 0 0 0 1px var(--c); } to { background: transparent; box-shadow: inset 0 0 0 1px transparent; } }
+@keyframes db-aurora { from { transform: translate(-4%, -3%) scale(1); } to { transform: translate(4%, 3%) scale(1.08); } }
+
+/* ── detail window ────────────────────────────────────────────────────── */
+.dt-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(3, 4, 12, .64); }
+.dt { position: fixed; z-index: 41; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(1000px, calc(100vw - 32px)); height: min(86vh, 780px); display: flex; flex-direction: column; border-radius: 16px; background: #0c1024; border: 1px solid var(--line-2); box-shadow: 0 40px 90px -30px #000; overflow: hidden; animation: db-pop .22s var(--ease-out); }
+@keyframes db-pop { from { opacity: 0; transform: translate(-50%, -48%) scale(.985); } }
+.dt[hidden], .dt-scrim[hidden] { display: none; }
+.dt-head { position: relative; flex: none; padding: 14px 52px 10px 18px; border-bottom: 1px solid var(--line); }
+.dt-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; font: 600 .66rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.dt-crumbs button { background: none; border: 0; padding: 2px 4px; border-radius: 4px; color: var(--dim); cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.dt-crumbs button:hover { color: var(--text); }
+.dt-crumbs [aria-current] { color: var(--text); padding: 2px 4px; }
+.dt h2 { margin: 0; font: 700 1.15rem/1.25 var(--ui); }
+.dt-kicker { margin: 3px 0 0; color: var(--dim); font-size: .8rem; }
+.dt-x { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--dim); cursor: pointer; font-size: 1.1rem; line-height: 1; }
+.dt-x:hover { color: var(--text); border-color: var(--line-2); }
+.dt-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+.dt-q { flex: 1 1 320px; min-width: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .03); color: var(--text); font: 500 .86rem/1.2 var(--mono); }
+.dt-q::placeholder { color: var(--faint); }
+.dt-count { font: 600 .74rem/1.2 var(--mono); color: var(--dim); white-space: nowrap; }
+.dt-count b { color: var(--text); font-family: var(--hud); font-size: 1.1rem; }
+.dt-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 10px 14px; }
+.dt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dt-row { --c: var(--flat); position: relative; display: grid; grid-template-columns: 6.2em minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 10px 8px 14px; border-radius: 9px; cursor: pointer; }
+.dt-row::before { content: ''; position: absolute; left: 2px; top: 9px; bottom: 9px; width: 2px; border-radius: 2px; background: var(--c); opacity: .8; }
+.dt-row:hover { background: rgba(255, 255, 255, .04); }
+.dt-amt { font: 700 .98rem/1 var(--hud); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dt-row-t { font-weight: 600; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-row-m { font: 500 .72rem/1.4 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-row-r { font: 500 .72rem/1.3 var(--mono); color: var(--dim); text-align: right; white-space: nowrap; }
+.dt-grow { --c: var(--in); --w: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(80px, .6fr) 84px; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.dt-grow:hover { background: rgba(255, 255, 255, .04); }
+.dt-mark { background: rgba(165, 148, 255, .26); color: var(--text); border-radius: 3px; padding: 0 1px; }
+.dt-more { display: block; margin: 10px auto 0; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: none; color: var(--dim); cursor: pointer; font: 600 .7rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dt-more:hover { color: var(--text); }
+.dt-empty { padding: 26px 10px; text-align: center; color: var(--dim); }
+.dt-rec { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; padding: 10px 8px; font-size: .86rem; }
+.dt-rec dt { color: var(--dim); font: 600 .7rem/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dt-rec dd { margin: 0; }
+.dt-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.dt-lines li { display: flex; gap: 10px; justify-content: space-between; max-width: 560px; }
+.dt-lines span { color: var(--dim); font: 500 .76rem/1.5 var(--mono); }
+.dt-rel { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+.dt-rel button, .dt-link { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .02); color: var(--text); cursor: pointer; font: 500 .74rem/1 var(--mono); }
+.dt-rel button:hover, .dt-link:hover { border-color: rgba(165, 148, 255, .55); }
+.dt-help { padding: 0 18px 8px; font: 500 .66rem/1.5 var(--mono); color: var(--faint); }
+.dt-help code { color: var(--dim); }
+
+/* ── one screen on a wide landscape display ───────────────────────────── */
+@media (min-width: 1100px) and (min-height: 600px) and (orientation: landscape) {
+  body { height: 100vh; height: 100dvh; overflow: hidden; }
+  .db-app { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  .db-board { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1.5fr) auto minmax(0, 1fr); }
+  .db-tm-body, .sp-plots { min-height: 0; }
+}
+@media (min-width: 1100px) and (max-width: 1440px) {
+  .sp-stack .sp-stat:nth-child(3) { display: none; }
+}
+@media (max-width: 1100px) {
+  .db-board { grid-template-areas: 'gg gg gg gg gg gg gg gg gg gg gg gg' 'am am am am am am am am am am am am' 'tl tl tl tl tl tl fd fd fd fd fd fd' 'st st st st st st st st st st st st' 'r1 r1 r1 r1 r1 r1 r1 r1 r1 r1 r1 r1' 'r2 r2 r2 r2 r2 r2 r3 r3 r3 r3 r3 r3'; }
+  .db-gauges { grid-template-columns: 1fr; }
+  .db-tm-body { min-height: 300px; }
+  .sp-plots { min-height: 220px; }
+  .db-feed { max-height: 360px; }
+}
+@media (max-width: 700px) {
+  .db-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'gg' 'am' 'tl' 'fd' 'st' 'r1' 'r2' 'r3'; }
+  .db-hero { flex-wrap: wrap; }
+  .sp-stack { flex: 1 1 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 8px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .sp-stat-v small { display: block; margin: 2px 0 0; }
+  .sp-stat-k { white-space: normal; letter-spacing: .08em; }   /* three labels side by side on a phone: wrap, never run into each other */
+  .db-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .sp-fn-row { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; }
+  .sp-fn-line, .sp-step { display: none; }
+  .db-stamp { margin-left: 0; }
+  .dt { width: 100vw; height: 100dvh; border-radius: 0; }
+  .dt-grow { grid-template-columns: 24px minmax(0, 1fr) 76px; }
+  .dt-grow .db-rk-bar { display: none; }
+  .dt-row { grid-template-columns: 5em minmax(0, 1fr); }
+  .dt-row-r { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .db-sheen, .sp-plots::after, .sp-fn-line i { display: none; }
+  .db-refresh i { transform: scaleX(1); opacity: .35; }
+}
+</style>
+</head>
+<body>
+<div class="db-app">
+  <header class="db-head">
+    <h1><span class="db-zone" aria-hidden="true"></span>Store pulse</h1>
+    <span class="db-src">Kestrel Outfitters · web store &amp; app · USD</span>
+    <span class="db-demo" title="Every number on this board is generated in the page from a fixed seed">Demo data</span>
+    <div class="db-chips" role="group" aria-label="Time range" id="ranges"></div>
+    <span class="db-stamp" id="stamp" aria-live="off"></span>
+    <div class="db-refresh" id="refresh" aria-hidden="true"><i></i></div>
+  </header>
+  <div class="sp-alarm" id="alarm" role="region" aria-label="Alarm" aria-live="assertive" hidden></div>
+  <main class="db-board" id="board" aria-label="Sales dashboard"></main>
+</div>
+
+<div class="dt-scrim" id="dtScrim" hidden></div>
+<section class="dt" id="dt" role="dialog" aria-modal="true" aria-labelledby="dtTitle" hidden>
+  <header class="dt-head">
+    <nav class="dt-crumbs" id="dtCrumbs" aria-label="Detail trail"></nav>
+    <h2 id="dtTitle"></h2>
+    <p class="dt-kicker" id="dtKicker"></p>
+    <button class="dt-x" id="dtClose" type="button" aria-label="Close details" title="Close (Esc)">&times;</button>
+  </header>
+  <div class="dt-tools">
+    <input class="dt-q" id="dtQ" type="search" autocomplete="off" spellcheck="false" aria-label="Search these details">
+    <span class="dt-count" id="dtCount" aria-live="polite"></span>
+  </div>
+  <div class="dt-help" id="dtHelp"></div>
+  <div class="dt-body" id="dtBody"></div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── settings ─────────────────────────────────────────────────────────── */
+  var POLL_MS = 30000;      // board refresh; the header line runs for exactly this long
+  var SPOT_MS = 3400;       // spotlight step over the biggest categories
+  var ENTER_MS = 2600;      // entrance choreography; never replayed on refresh
+  var PAGE = 60;            // detail rows per page
+  var MIN = 6e4, HOUR = 36e5, DAY = 864e5;
+  var DECLINE_RED = 0.05, DECLINE_MIN = 5, SILENT_MIN = 20;   // the only red, see alerts()
+  var DEMO_T0 = new Date(2026, 11, 15, 14, 36, 20).getTime();  // pinned demo clock: Tue 15 Dec 2026, 14:36:20 local
+  var LOAD_T = Date.now();
+  var RANGES = [['today', 'Today', 1], ['7d', '7 days', 7], ['30d', '30 days', 30]];
+  var STAGES = [
+    { key: 'sessions', label: 'Sessions' }, { key: 'viewed', label: 'Viewed a product' }, { key: 'added', label: 'Added to cart' },
+    { key: 'checkout', label: 'Reached checkout' }, { key: 'payment', label: 'Reached payment' }, { key: 'ordered', label: 'Ordered' }];
+  var REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function still() { return Boolean(REDUCED && REDUCED.matches); }
+  var HASH = {};
+  location.hash.replace(/^#/, '').split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) HASH[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
+
+  /* ── time helpers (calendar maths, DST-safe) ──────────────────────────── */
+  function clockNow() { return DEMO_T0 + (Date.now() - LOAD_T); }
+  function midnight(ts) { var d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function addDays(ts, n) { var d = new Date(ts); d.setDate(d.getDate() + n); return d.getTime(); }
+  function addHours(ts, n) { var d = new Date(ts); d.setHours(d.getHours() + n); return d.getTime(); }
+  function hourStart(ts) { var d = new Date(ts); d.setMinutes(0, 0, 0); return d.getTime(); }
+
+  /* ── demo data (replace with your store's API) ────────────────────────── */
+  var DEMO = (function () {
+    var seed = /^\d+$/.test(HASH.seed || '') ? +HASH.seed : 51;   // #seed=N for other demo days
+    function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+    function gauss() { return Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd()); }
+    function pois(l) { if (l <= 0) return 0; if (l > 40) return Math.max(0, Math.round(l + Math.sqrt(l) * gauss())); var L = Math.exp(-l), k = 0, p = 1; do { k += 1; p *= rnd(); } while (p > L); return k - 1; }
+    function pick(list, w) { var s = 0, i; for (i = 0; i < list.length; i++) s += w(list[i]); var r = rnd() * s; for (i = 0; i < list.length; i++) { r -= w(list[i]); if (r <= 0) return list[i]; } return list[list.length - 1]; }
+
+    // share of a day's traffic per clock hour (evening peak, lunch bump)
+    var PROF = [1.1, .7, .45, .35, .35, .5, 1.0, 1.9, 3.0, 4.0, 4.7, 5.2, 5.7, 5.6, 5.3, 5.1, 5.2, 5.5, 6.2, 7.0, 7.3, 6.6, 4.8, 2.7];
+    var PSUM = PROF.reduce(function (a, b) { return a + b; }, 0);
+    var DOW = [1.18, 1.0, .96, .97, 1.0, .93, 1.1];
+    // month-day (0-based month): Thanksgiving, Black Friday weekend, Cyber Monday 2026
+    var SPIKE = { '10-26': .82, '10-27': 2.3, '10-28': 1.55, '10-29': 1.35, '10-30': 2.05, '11-1': 1.15 };
+    var SESS = 11800, CONV = 0.0252, CART_X = 1.85, DECL_X = 0.016;
+    var SOURCES = [
+      { key: 'Organic search', code: 'ORG', share: .31, m: 1.0 }, { key: 'Paid search', code: 'PPC', share: .19, m: 1.15 },
+      { key: 'Direct', code: 'DIR', share: .17, m: 1.35 }, { key: 'Social', code: 'SOC', share: .16, m: .42 },
+      { key: 'Email', code: 'EML', share: .09, m: 1.9 }, { key: 'Referral', code: 'REF', share: .08, m: .9 }];
+    var DEVICES = [{ key: 'mobile', label: 'Mobile', share: .61, m: .74 }, { key: 'desktop', label: 'Desktop', share: .31, m: 1.55 }, { key: 'app', label: 'App', share: .08, m: 1.95 }];
+    // categories: base weight today, weekly growth (December: winter gear up, summer gear down), products [name, $ price, weight]
+    var CATS = [
+      ['Outerwear', 'OW', 24, 1.09, [['Ridgeline Down Parka', 249, 3], ['Stormfront Shell Jacket', 189, 3], ['Thermal Puffer Vest', 119, 2.5], ['Alpine Fleece Hoodie', 79, 3], ['Rainpeak Packable Jacket', 99, 1.5]]],
+      ['Footwear', 'FW', 14, 1.04, [['Talus Winter Boot', 179, 3], ['Switchback Hiking Boot', 159, 2.5], ['Scree Trail Runner', 129, 2], ['Camp Moc Slipper', 59, 2.5]]],
+      ['Base layers', 'BL', 16, 1.10, [['Merino Crew Base Layer', 79, 3], ['Merino Base Leggings', 75, 2.5], ['Grid Fleece Quarter-Zip', 69, 2], ['Wool Hiking Socks 3-pack', 34, 4]]],
+      ['Accessories', 'AC', 20, 1.07, [['Trail Headlamp 400', 49, 3], ['Carbon Trekking Poles', 99, 1.5], ['Merino Beanie', 32, 3], ['Touchscreen Liner Gloves', 38, 3], ['Kestrel Gift Card', 100, 1.5]]],
+      ['Packs & bags', 'PK', 7, .99, [['Cirrus 28L Daypack', 119, 3], ['Overland 65L Trekking Pack', 249, 1.2], ['Switch Hip Pack', 45, 2], ['Roll-top Dry Bag 20L', 39, 1.5]]],
+      ['Sleep systems', 'SL', 5, .95, [['Emberline 15° Sleeping Bag', 229, 2], ['Insulated Sleeping Pad', 139, 2], ['Packable Camp Pillow', 35, 2]]],
+      ['Camp kitchen', 'CK', 8, 1.01, [['Titanium Cook Set', 89, 1.5], ['Pocket Canister Stove', 69, 1.5], ['Insulated Bottle 32 oz', 36, 3], ['Pour-over Coffee Kit', 42, 2]]],
+      ['Tents & shelter', 'TS', 2, .90, [['Kestrel 2P Backpacking Tent', 329, 2], ['Basecamp 4P Tent', 399, .8], ['Ultralight Tarp', 119, 1.4]]],
+      ['Climbing', 'CL', 3, .93, [['Crag Harness', 79, 1.5], ['Approach Shoe', 139, 1.2], ['Chalk Bag & Brush', 24, 2]]]
+    ].map(function (c) {
+      var cat = { key: c[0], code: c[1], w: c[2], g: c[3] };
+      cat.items = c[4].map(function (p, i) { return { sku: c[1] + '-' + (101 + i), name: p[0], cat: c[0], price: p[1] * 100, w: p[2] }; });
+      return cat;
+    });
+    var PRODUCTS = []; CATS.forEach(function (c) { PRODUCTS = PRODUCTS.concat(c.items); });
+    var REGIONS = [['CA', 'California', 13], ['WA', 'Washington', 8], ['CO', 'Colorado', 7.5], ['TX', 'Texas', 7], ['NY', 'New York', 6.5], ['OR', 'Oregon', 5], ['UT', 'Utah', 4],
+      ['MN', 'Minnesota', 3.5], ['MA', 'Massachusetts', 3.5], ['IL', 'Illinois', 3.5], ['PA', 'Pennsylvania', 3], ['NC', 'North Carolina', 3], ['FL', 'Florida', 3], ['VA', 'Virginia', 2.8],
+      ['MI', 'Michigan', 2.6], ['AZ', 'Arizona', 2.6], ['NJ', 'New Jersey', 2.4], ['GA', 'Georgia', 2.2], ['OH', 'Ohio', 2.2], ['WI', 'Wisconsin', 1.8], ['MT', 'Montana', 1.6],
+      ['ID', 'Idaho', 1.5], ['VT', 'Vermont', 1.2], ['NM', 'New Mexico', 1.2], ['AK', 'Alaska', 1], ['CAN', 'Canada', 2.5]].map(function (r) { return { code: r[0], name: r[1], w: r[2] }; });
+    var PAYS = [['Card', 64], ['Digital wallet', 24], ['Pay later', 8], ['Gift card', 4]];
+    var PROMOS = [{ code: 'WINTER15', off: .15 }, { code: 'TRAILMIX10', off: .10 }, { code: 'FREESHIP', off: 0 }];
+    var REASONS = [['Wrong size', 34], ['Changed mind', 22], ['Damaged in transit', 14], ['Not as described', 12], ['Arrived late', 10], ['Defective', 8]];
+
+    var T0 = 0, RPS = 0, store = null, segIndex = new Map(), orderSeq = 0, cartSeq = 0, refundSeq = 0, catW = {};
+    function dayOff(ts) { return Math.round((midnight(ts) - midnight(T0)) / DAY); }
+    function season(off) { return 1 + 0.006 * (59 + off); }
+    function spike(ts) { var d = new Date(ts); return SPIKE[d.getMonth() + '-' + d.getDate()] || 1; }
+    function daySessions(ts) { var d = new Date(ts); return SESS * DOW[d.getDay()] * season(dayOff(ts)) * spike(ts); }
+    function weights(off) { if (!catW[off]) catW[off] = CATS.map(function (c) { return c.w * Math.pow(c.g, off / 7); }); return catW[off]; }
+
+    function basket(off, promoOk) {
+      var q = rnd(), n = q < .74 ? 1 : q < .95 ? 2 : 3, lines = [], i, w = weights(off), idx = CATS.map(function (c, k) { return k; });
+      var r = rnd(), promo = !promoOk ? null : r < .13 ? PROMOS[0] : r < .19 ? PROMOS[1] : r < .23 ? PROMOS[2] : null;
+      for (i = 0; i < n; i++) {
+        var c = CATS[pick(idx, function (k) { return w[k]; })], p = pick(c.items, function (x) { return x.w; });
+        var same = lines.filter(function (l) { return l.p === p; })[0];
+        if (same) same.qty += 1; else lines.push({ p: p, qty: rnd() < .06 ? 2 : 1 });
+      }
+      var total = 0, units = 0;
+      lines.forEach(function (l) { l.net = Math.round(l.p.price * l.qty * (1 - (promo ? promo.off : 0))); total += l.net; units += l.qty; });
+      return { lines: lines, total: total, units: units, promo: promo };
+    }
+    function newSeg(ts, s, v) {
+      var d = new Date(ts), mmdd = String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+      var g = { kind: 'seg', id: 'TS-' + mmdd + '-' + String(d.getHours()).padStart(2, '0') + '-' + s.code + '-' + v.key.slice(0, 3), ts: ts, source: s.key, device: v.key, sessions: 0, viewed: 0, carts: 0, checkout: 0, payment: 0, orders: 0, revenue: 0 };
+      segIndex.set(ts + '|' + s.code + '|' + v.key, g);
+      return g;
+    }
+    function segAt(ts, s, v, live) {   // find or create a traffic segment; live ones are inserted newest-first
+      var g = segIndex.get(ts + '|' + s.code + '|' + v.key);
+      if (g) return g;
+      g = newSeg(ts, s, v);
+      if (!live) store.segs.push(g);
+      else { var i = 0; while (i < store.segs.length && store.segs[i].ts > ts) i += 1; store.segs.splice(i, 0, g); }
+      return g;
+    }
+    function newOrder(ts, g, off) {
+      var b = basket(off, true);
+      g.orders += 1; g.carts += 1; g.checkout += 1; g.payment += 1; g.revenue += b.total;
+      return { kind: 'order', id: '', ts: ts, seg: g, source: g.source, device: g.device, region: pick(REGIONS, function (x) { return x.w; }), cust: rnd() < .57 ? 'returning' : 'new',
+        pay: pick(PAYS, function (x) { return x[1]; })[0], promo: b.promo, lines: b.lines, units: b.units, total: b.total, hold: rnd() < .012, refunds: [], rank: 4 };
+    }
+    function stall(ts) { return dayOff(ts) === 0 && new Date(ts).getHours() >= 11; }   // demo story: checkout stalls since 11:00 today
+    function newCart(ts, g, off, declined) {
+      var b = basket(off, false), r = rnd(), st = stall(ts) ? [.42, .9] : [.6, .87];
+      var stage = declined ? 'payment' : r < st[0] ? 'cart' : r < st[1] ? 'checkout' : 'payment', rank = { cart: 1, checkout: 2, payment: 3 }[stage];
+      g.carts += 1; if (rank >= 2) g.checkout += 1; if (rank >= 3) g.payment += 1;
+      return { kind: 'cart', id: '', ts: ts, seg: g, source: g.source, device: g.device, region: pick(REGIONS, function (x) { return x.w; }), cust: rnd() < .45 ? 'returning' : 'new',
+        lines: b.lines, units: b.units, total: b.total, stage: stage, reason: declined ? 'declined' : 'left', rank: rank };
+    }
+
+    var pending = [], refundQueue = [], lastT = 0;   // carts that are not 30 min old yet, refunds not issued yet
+    function byTs(a, b) { return a.ts - b.ts; }
+    function insertDesc(arr, x) { var lo = 0, hi = arr.length; while (lo < hi) { var m = (lo + hi) >> 1; if (arr[m].ts > x.ts) lo = m + 1; else hi = m; } arr.splice(lo, 0, x); }
+    /* the model, run over [from, to): sessions per clock hour × source × device, then orders, carts and declines.
+       History and the live board both come from here, so the live rate is the honest rate. */
+    function simulate(from, to, live) {
+      var made = { orders: [], carts: [] };
+      for (var ts = hourStart(from); ts < to; ts = addHours(ts, 1)) {
+        var a0 = Math.max(ts, from), a1 = Math.min(addHours(ts, 1), to), span = a1 - a0;
+        if (span <= 0) continue;
+        var off = dayOff(ts), hr = new Date(ts).getHours(), expS = daySessions(ts) * PROF[hr] / PSUM * span / HOUR;
+        SOURCES.forEach(function (s) { DEVICES.forEach(function (v) {
+          var boost = off === 0 && s.code === 'EML' && hr >= 10 ? 1.8 : 1;    // today: holiday email sent at 10:00
+          var n = pois(expS * s.share * v.share * boost * (.9 + rnd() * .2));
+          if (!n) return;
+          var g = segAt(ts, s, v, live), seen = 0, i;
+          if (live && n < 30) { for (i = 0; i < n; i++) if (rnd() < .54) seen += 1; } else seen = Math.round(n * (.5 + rnd() * .08));
+          g.sessions += n; g.viewed += seen;
+          var pc = CONV * s.m * v.m * (off === 0 ? 1.03 : 1) * (.88 + rnd() * .24);
+          var k = pois(n * pc), a = pois(n * pc * CART_X * (stall(a0) ? 1.3 : 1)), dcl = pois(n * pc * DECL_X);
+          for (i = 0; i < k; i++) made.orders.push(newOrder(a0 + rnd() * span, g, off));
+          for (i = 0; i < a; i++) {   // a cart counts as abandoned once it has been idle for 30 min
+            var t = a0 + rnd() * span;
+            if (t <= to - 30 * MIN) made.carts.push(newCart(t, g, off, false)); else pending.push({ ts: t, g: g, off: off });
+          }
+          for (i = 0; i < dcl; i++) made.carts.push(newCart(a0 + rnd() * span, g, off, true));
+        }); });
+      }
+      pending.sort(byTs);
+      return made;
+    }
+    function refundsFor(orders, horizon) {   // a few orders come back days later, in office hours
+      orders.forEach(function (o) {
+        if (rnd() >= .045) return;
+        var r = { kind: 'refund', id: '', ts: midnight(addDays(o.ts, 3 + Math.floor(rnd() * 18))) + (8 + rnd() * 10) * HOUR, order: o, region: o.region };
+        if (r.ts <= horizon) refundDetail(r);   // a future refund gets its details when it is issued
+        refundQueue.push(r);
+      });
+      refundQueue.sort(byTs);
+    }
+    function refundDetail(r) {
+      if (r.total != null) return r;
+      var o = r.order, full = o.lines.length === 1 || rnd() < .3, line = full ? null : o.lines[Math.floor(rnd() * o.lines.length)];
+      r.line = line; r.total = full ? o.total : line.net; r.reason = pick(REASONS, function (x) { return x[1]; })[0];
+      return r;
+    }
+    function due(queue, t) { var i = 0; while (i < queue.length && queue[i].ts <= t) i += 1; return queue.splice(0, i); }
+    function generate(T) {
+      T0 = T; lastT = T;
+      var S = { orders: [], carts: [], refunds: [], segs: [] };
+      store = S;
+      var made = simulate(addDays(midnight(T), -59), T, false);
+      S.orders = made.orders.sort(byTs);
+      S.carts = made.carts.sort(byTs);
+      S.orders.forEach(function (o, i) { o.id = 'KO-' + (402118 + i); });
+      S.carts.forEach(function (c, i) { c.id = 'CT-' + (770400 + i); });
+      orderSeq = S.orders.length; cartSeq = S.carts.length;
+      refundsFor(S.orders, T);
+      S.refunds = due(refundQueue, T);
+      S.refunds.forEach(function (r, i) { r.id = 'RF-' + (31050 + i); r.order.refunds.push(r); });
+      refundSeq = S.refunds.length;
+      ['orders', 'carts', 'refunds'].forEach(function (k) { S[k].reverse(); });
+      S.segs.sort(function (a, b) { return b.ts - a.ts; });
+      // targets: the plan is what this traffic model expects (revenue per expected session over history)
+      var rev = 0, exp = 0, today = midnight(T), d;
+      for (d = addDays(today, -59); d < today; d = addDays(d, 1)) exp += daySessions(d);
+      S.orders.forEach(function (o) { if (o.ts < today) rev += o.total; });
+      RPS = rev / exp;
+      if (HASH.demo === 'declines') injectDeclines(T);
+      return S;
+    }
+    /* move the shop forward to `now` at the model's own rate (about one order every 2 min mid-afternoon) */
+    function advance(now) {
+      if (!store || now <= lastT) return 0;
+      var made = simulate(lastT, now, true), added = 0;
+      lastT = now;
+      made.orders.sort(byTs).forEach(function (o) { o.id = 'KO-' + (402118 + orderSeq); orderSeq += 1; store.orders.unshift(o); added += 1; });
+      made.carts.concat(due(pending, now - 30 * MIN).map(function (q) { return newCart(q.ts, q.g, q.off, false); })).sort(byTs).forEach(function (c) { c.id = 'CT-' + (770400 + cartSeq); cartSeq += 1; insertDesc(store.carts, c); });
+      refundsFor(made.orders, now);
+      due(refundQueue, now).forEach(function (r) { refundDetail(r); r.id = 'RF-' + (31050 + refundSeq); refundSeq += 1; r.order.refunds.push(r); store.refunds.unshift(r); });
+      return added;
+    }
+    function injectDeclines(now) {   // #demo=declines: a payment provider starts declining cards
+      for (var i = 0; i < 24; i++) {
+        var t = now - rnd() * 28 * MIN, g = segAt(hourStart(t), SOURCES[Math.floor(rnd() * SOURCES.length)], DEVICES[Math.floor(rnd() * 2)], true);
+        if (!g.sessions) { g.sessions = 1; g.viewed = 1; }
+        var c = newCart(t, g, 0, true); c.id = 'CT-' + (770400 + cartSeq); cartSeq += 1;
+        insertDesc(store.carts, c);
+      }
+    }
+    function shareTo(ts) { var d = new Date(ts), h = d.getHours(), s = 0; for (var i = 0; i < h; i++) s += PROF[i]; return (s + PROF[h] * (d.getMinutes() * 60 + d.getSeconds()) / 3600) / PSUM; }
+    function target(dayTs) { return Math.round(daySessions(dayTs) * RPS / 50000) * 50000; }   // cents, rounded to $500
+    return { generate: generate, advance: advance, target: target, shareTo: shareTo, SOURCES: SOURCES, DEVICES: DEVICES, CATS: CATS, PRODUCTS: PRODUCTS };
+  })();
+
+  /* ── state ────────────────────────────────────────────────────────────── */
+  var state = { range: 'today', now: 0, orders: [], carts: [], refunds: [], segs: [], shown: {}, check: {}, nums: [], bars: {}, ack: {}, seenFeed: null, spot: { i: -1, items: [], hold: false, timer: null }, timers: {}, entered: {} };
+  try { var saved = localStorage.getItem('sp.range'); if (RANGES.some(function (r) { return r[0] === saved; })) state.range = saved; } catch (e) { /* storage blocked */ }
+  if (RANGES.some(function (r) { return r[0] === HASH.range; })) state.range = HASH.range;
+
+  /* ── formatting and DOM helpers ───────────────────────────────────────── */
+  var nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+  var usd0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  var usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function int(v) { return v == null || isNaN(v) ? '—' : nf.format(Math.round(v)); }
+  function usd(c) { return usd0.format(Math.round(c / 100)); }                 // money is kept in cents
+  function usdC(c) { return usd2.format(c / 100); }
+  function usdK(c) { var d = c / 100; return d >= 1e6 ? '$' + (d / 1e6).toFixed(2) + 'M' : d >= 1e5 ? '$' + Math.round(d / 1e3) + 'k' : d >= 1e3 ? '$' + (d / 1e3).toFixed(1) + 'k' : usd0.format(Math.round(d)); }
+  function pct(v, dp) { return (isFinite(v) ? v : 0).toFixed(dp == null ? 1 : dp) + '%'; }
+  function pct2(v) { return pct(v, 2); }
+  function $(id) { return document.getElementById(id); }
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k === 'style' && typeof v === 'object') Object.keys(v).forEach(function (s) { el.style.setProperty(s, v[s]); });
+      else el.setAttribute(k, v === true ? '' : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function fill(el) { el.replaceChildren(); for (var i = 1; i < arguments.length; i++) add(el, arguments[i]); return el; }
+  function add(el, kid) { if (Array.isArray(kid)) kid.forEach(function (k) { add(el, k); }); else if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid)); }
+  function svg(tag, attrs) {
+    var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] != null) el.setAttribute(k, String(attrs[k])); });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function chev() { return svg('svg', { class: 'db-chev', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, svg('path', { d: 'M9 6l6 6-6 6' })); }
+  function clickable(el, fn, label) {
+    el.classList.add('is-click');
+    el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0');
+    if (label) el.setAttribute('aria-label', label);
+    el.addEventListener('click', function (e) { if (e.target.closest('.is-click, button, [role=button], .sp-sub-click') !== el) return; fn(el); });
+    el.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); fn(el); } });
+    return el;
+  }
+  function subClick(el, fn, title) {   // a number inside a card that opens its own list (mouse); keyboard users reach it via the card's search
+    el.classList.add('sp-sub-click'); if (title) el.title = title;
+    el.addEventListener('click', function (e) { e.stopPropagation(); fn(el); });
+    return el;
+  }
+  function ago(ts) { var m = Math.max(0, Math.round((state.now - ts) / 60000)); return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; }
+  function hhmm(ts) { return new Date(ts).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); }
+  function dayLabel(ts) { return new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+  function clock(ts) { return dayLabel(ts) + ', ' + hhmm(ts); }
+  function weekday(ts) { return new Date(ts).toLocaleDateString('en-US', { weekday: 'short' }); }
+
+  /* count up from what the screen showed last (0 the first time) */
+  function countUp(el, key, to, fmt) {
+    var from = state.shown[key] != null ? state.shown[key] : 0;
+    state.shown[key] = to;
+    el.dataset.count = String(to);
+    if (still() || from === to || document.hidden) { el.textContent = fmt(to); return; }
+    var t0 = performance.now(), dur = 1100, token = {};
+    el._countUp = token;
+    (function step(t) {
+      if (el._countUp !== token) return;
+      var k = Math.min(1, Math.max(0, (t - t0) / dur)), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = fmt(from + (to - from) * e);
+      if (k < 1) requestAnimationFrame(step); else el.textContent = fmt(to);
+    })(t0);
+    // rAF can be throttled (background tab, kiosk browser, headless): land on the truth anyway
+    setTimeout(function () { if (el._countUp === token) { el._countUp = null; el.textContent = fmt(to); } }, dur + 150);
+  }
+
+  /* every number on screen is registered with the detail it opens; selfTest compares them.
+     A percentage is registered through its parts: numerator list ÷ denominator list, same rounding. */
+  function reg(el, spec, value, label) {
+    el.dataset.count = String(value);
+    state.nums = state.nums.filter(function (r) { return r.el !== el && r.el.isConnected; });
+    state.nums.push({ el: el, spec: spec, label: label || spec.title });
+    return el;
+  }
+  function regPct(el, num, den, value, dp, label) {
+    state.nums = state.nums.filter(function (r) { return !(r.el === el && r.num) && r.el.isConnected; });
+    state.nums.push({ el: el, num: num, den: den, shown: pct(value, dp), dp: dp, label: label });
+    return el;
+  }
+  /* rebuild a list without losing keyboard focus: rows carry data-key */
+  function keepFocus(box, rebuild) {
+    var a = document.activeElement, key = a && box.contains(a) ? a.dataset.key : null;
+    rebuild();
+    if (key != null) { var again = box.querySelector('[data-key="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]'); if (again) again.focus({ preventScroll: true }); }
+  }
+
+  /* ── scope: the range, and the period it is compared with ─────────────── */
+  function rangeDays() { return RANGES.filter(function (r) { return r[0] === state.range; })[0][2]; }
+  function shiftDays() { return state.range === '30d' ? 30 : 7; }
+  function cur() { return [addDays(midnight(state.now), -(rangeDays() - 1)), state.now]; }
+  function prev() { var c = cur(), k = shiftDays(); return [addDays(c[0], -k), addDays(c[1], -k)]; }
+  function scope() { return state.range === 'today' ? 'today' : 'last ' + rangeDays() + ' days'; }
+  function cmpShort() { return state.range === 'today' ? 'last ' + weekday(addDays(state.now, -7)) : 'prior ' + rangeDays() + ' days'; }
+  function cmpLong() { return state.range === 'today' ? 'last ' + weekday(addDays(state.now, -7)) + ' by ' + hhmm(state.now) : 'the prior ' + rangeDays() + ' days'; }
+
+  /* records within [from, to]: every list is newest-first, so slice with a binary search */
+  function sliceDesc(arr, B) {
+    var lo = 0, hi = arr.length, m;
+    while (lo < hi) { m = (lo + hi) >> 1; if (arr[m].ts > B[1]) lo = m + 1; else hi = m; }
+    var i = lo; hi = arr.length;
+    while (lo < hi) { m = (lo + hi) >> 1; if (arr[m].ts >= B[0]) lo = m + 1; else hi = m; }
+    return arr.slice(i, lo);
+  }
+  function pool(src, B) {
+    if (src.length === 1) return sliceDesc(state[src[0]], B);
+    var out = []; src.forEach(function (k) { out = out.concat(sliceDesc(state[k], B)); });
+    return out.sort(function (a, b) { return b.ts - a.ts; });
+  }
+  function sum(rows, k) { var s = 0; for (var i = 0; i < rows.length; i++) s += rows[i][k]; return s; }
+
+  /* ── VIEWS: one predicate + one measure per card = card number AND detail ─ */
+  var M = {
+    count: function (r) { return r.length; },
+    revenue: function (r) { return sum(r, 'total'); },
+    aov: function (r) { return r.length ? sum(r, 'total') / r.length : 0; },
+    conv: function (r) { var s = sum(r, 'sessions'); return s ? sum(r, 'orders') / s * 100 : 0; },
+    sessions: function (r) { return sum(r, 'sessions'); },
+    viewed: function (r) { return sum(r, 'viewed'); }
+  };
+  function any() { return true; }
+  function lineSum(pred) { return function (rows) { var v = 0; rows.forEach(function (o) { o.lines.forEach(function (l) { if (pred(l)) v += l.net; }); }); return v; }; }
+  var VIEWS = {
+    revenue:   { title: 'Revenue', src: ['orders'], measure: 'revenue', test: any, fmt: usd, kicker: function () { return 'Every order placed ' + scope() + ' · merchandise after discounts, before refunds, excluding shipping and tax'; } },
+    orders:    { title: 'Orders', src: ['orders'], measure: 'count', test: any, fmt: int, kicker: function () { return 'Orders placed ' + scope(); } },
+    conv:      { title: 'Conversion rate', src: ['segs'], measure: 'conv', test: any, fmt: pct2, kicker: function () { return 'Orders ÷ sessions, per traffic segment (hour · source · device) · ' + scope(); } },
+    aov:       { title: 'Average order value', src: ['orders'], measure: 'aov', test: any, fmt: usdC, kicker: function () { return 'Revenue ÷ orders · ' + scope(); } },
+    refunds:   { title: 'Refunds', src: ['refunds'], measure: 'count', test: any, fmt: int, kicker: function () { return 'Refunds issued ' + scope() + ', on orders from any day'; } },
+    abandoned: { title: 'Carts abandoned', src: ['carts'], measure: 'count', test: any, fmt: int, kicker: function () { return 'Carts with items and no order 30 min later, or a declined payment · created ' + scope(); } },
+    sessions:  { title: 'Sessions', src: ['segs'], measure: 'sessions', test: any, fmt: int, kicker: function () { return 'Visits per traffic segment (hour · source · device) · ' + scope(); } },
+    viewed:    { title: 'Viewed a product', src: ['segs'], measure: 'viewed', test: any, fmt: int, kicker: function () { return 'Sessions that opened at least one product page · ' + scope(); } },
+    added:     { title: 'Added to cart', src: ['orders', 'carts'], measure: 'count', test: any, fmt: int, kicker: function () { return 'Every cart: ordered or abandoned · ' + scope(); } },
+    checkout:  { title: 'Reached checkout', src: ['orders', 'carts'], measure: 'count', test: function (x) { return x.rank >= 2; }, fmt: int, kicker: function () { return 'Carts that got to the checkout page · ' + scope(); } },
+    payment:   { title: 'Reached payment', src: ['orders', 'carts'], measure: 'count', test: function (x) { return x.rank >= 3; }, fmt: int, kicker: function () { return 'Carts that got to the payment step · ' + scope(); } },
+    ordered:   { title: 'Ordered', src: ['orders'], measure: 'count', test: any, fmt: int, kicker: function () { return 'Carts that became orders · ' + scope(); } },
+    declined:  { title: 'Payments declined', src: ['carts'], measure: 'count', test: function (x) { return x.reason === 'declined'; }, fmt: int, kicker: function () { return 'Payment attempts the provider declined · ' + scope(); } }
+  };
+  function list(view, B) { var v = VIEWS[view]; return pool(v.src, B || cur()).filter(v.test); }
+  function value(view, B) { return M[VIEWS[view].measure](list(view, B)); }
+
+  /* targets: the full-day plan for every day in range, and where we should be by now */
+  function targetFor(B) { var t = 0; for (var d = midnight(B[0]); d <= B[1]; d = addDays(d, 1)) t += DEMO.target(d); return t; }
+  function paceFor(B) { var t = 0, today = midnight(state.now); for (var d = midnight(B[0]); d <= B[1]; d = addDays(d, 1)) t += d < today ? DEMO.target(d) : DEMO.target(d) * DEMO.shareTo(state.now); return t; }
+
+  /* the only red: act now */
+  function alerts() {
+    var out = [], a = [state.now - 30 * MIN, state.now];
+    var dec = sliceDesc(state.carts, a).filter(function (c) { return c.reason === 'declined'; }).length, paid = sliceDesc(state.orders, a).length;
+    var rate = dec / Math.max(1, dec + paid);
+    state.declineRate = rate;
+    var decIds = sliceDesc(state.carts, a).filter(function (c) { return c.reason === 'declined'; }).map(function (c) { return c.id; });
+    if (dec >= DECLINE_MIN && rate >= DECLINE_RED) out.push({ key: 'declines', ids: decIds, label: 'Payments failing', text: int(dec) + ' card payments declined in 30 min (' + pct(rate * 100) + ' of attempts, red at ' + pct(DECLINE_RED * 100, 0) + ')', open: function () { return { kind: 'list', title: 'Declined payments, last 30 min', crumb: 'Declined', kicker: 'Act now: check the payment provider · ' + dec + ' declines vs ' + paid + ' orders', src: ['carts'], B: a, test: VIEWS.declined.test, measure: 'count' }; } });
+    var last = state.orders.length ? state.orders[0].ts : 0, hr = new Date(state.now).getHours(), quiet = Math.round((state.now - last) / MIN);
+    if (hr >= 7 && hr < 23 && quiet >= SILENT_MIN) out.push({ key: 'silent', ids: ['silent:' + (state.orders.length ? state.orders[0].id : '')], label: 'No orders', text: 'none for ' + quiet + ' min', open: function () { return listSpec('orders'); } });
+    return out;
+  }
+  /* what the banner lists: the critical items nobody has acknowledged yet. A new item brings it back */
+  function unacked(al) { return al.filter(function (x) { return x.ids.some(function (id) { return !state.ack[id]; }); }); }
+  function renderAlarm(al) {
+    var live = unacked(al), bn = $('alarm');
+    var sig = live.map(function (x) { return x.key + ':' + x.text; }).join('|');
+    bn.hidden = !live.length;
+    if (!live.length || bn.dataset.sig === sig) return;   // unchanged text is not announced again
+    bn.dataset.sig = sig;
+    fill(bn,
+      h('button', { type: 'button', class: 'sp-alarm-open', onclick: function (e) { var cur = unacked(alerts()); if (cur.length) Detail.open(cur[0].open(), e.currentTarget); } },
+        h('span', { class: 'sp-beat', style: { '--c': 'var(--p1)' }, 'aria-hidden': 'true' }),
+        h('b', null, live.length > 1 ? live.length + ' alarms' : live[0].label),
+        h('span', null, live.map(function (x) { return (live.length > 1 ? x.label + ': ' : '') + x.text; }).join(' · '))),
+      h('button', { type: 'button', class: 'sp-alarm-ack', title: 'Hide this until a new critical item arrives', onclick: function () {
+        unacked(alerts()).forEach(function (x) { x.ids.forEach(function (id) { state.ack[id] = 1; }); });
+        render();
+      } }, 'Acknowledge'));
+  }
+
+  /* ── build the board once ─────────────────────────────────────────────── */
+  var R = {};
+  function panel(cls, title, sub, onOpen) {
+    var more = h('button', { class: 'db-more', type: 'button', title: 'Open the details of ' + title.toLowerCase(), onclick: function (e) { e.stopPropagation(); onOpen(more); } }, 'Details', chev());
+    var sec = h('section', { class: 'db-panel ' + cls, 'aria-label': title },
+      h('div', { class: 'db-ph' }, h('h2', null, title), h('div', { class: 'db-ph-r' }, sub, more)));
+    sec.addEventListener('click', function (e) { if (e.target.closest('.is-click, button, [role=button], a, .sp-plots')) return; onOpen(sec); });
+    sec.style.cursor = 'pointer';
+    for (var i = 4; i < arguments.length; i++) add(sec, arguments[i]);
+    return sec;
+  }
+  function stat(label) { var o = { k: h('div', { class: 'sp-stat-k' }, label), v: h('div', { class: 'sp-stat-v' }) }; o.el = h('div', { class: 'sp-stat' }, o.k, o.v); return o; }
+  var TILES = [
+    { key: 'orders', label: 'Orders', dir: 1, fmt: int },
+    { key: 'conv', label: 'Conversion', dir: 1, fmt: pct2, pt: true },
+    { key: 'aov', label: 'Avg order value', dir: 1, fmt: usdC },
+    { key: 'refunds', label: 'Refunds', dir: -1, fmt: int },
+    { key: 'abandoned', label: 'Carts abandoned', dir: -1, fmt: int }
+  ];
+  function build() {
+    var ranges = $('ranges');
+    RANGES.forEach(function (r) { ranges.append(h('button', { class: 'db-chip', type: 'button', 'data-r': r[0], onclick: function () { setRange(r[0]); } }, r[1])); });
+    var board = $('board');
+
+    R.ring = svg('svg', { class: 'sp-ring', viewBox: '0 0 120 120', 'aria-hidden': 'true' });
+    R.heroK = h('div', { class: 'db-k' }); R.heroBig = h('span', { class: 'db-big' }, '—'); R.heroOf = h('div', { class: 'sp-of' }); R.heroSub = h('div', { class: 'db-hero-sub' });
+    R.stPace = stat('Vs pace'); R.stProj = stat('Projected by midnight'); R.stLast = stat('Last week');
+    subClick(R.stLast.el, function (el) { Detail.open(listSpec('revenue', prev(), 'Revenue, ' + cmpLong()), el); }, 'Open the orders of the comparison period');
+    R.hero = clickable(h('div', { class: 'db-hero' }, h('div', { class: 'db-sheen', 'aria-hidden': 'true' }), R.ring,
+      h('div', { class: 'db-hero-text' }, R.heroK, R.heroBig, R.heroOf, R.heroSub),
+      h('div', { class: 'sp-stack' }, R.stPace.el, R.stProj.el, R.stLast.el),
+      h('span', { class: 'db-go', 'aria-hidden': 'true' }, chev())), function (el) { Detail.open(listSpec('revenue'), el); }, 'Revenue against target: show the orders');
+
+    R.tiles = {};
+    var tiles = h('div', { class: 'db-tiles' });
+    TILES.forEach(function (d, i) {
+      var t = { v: h('div', { class: 'db-tile-v' }, '—'), s: h('div', { class: 'db-tile-s' }), bar: h('i'), tick: h('b'), k: h('div', { class: 'db-tile-k' }, d.label) };
+      t.el = clickable(h('div', { class: 'db-tile', style: { '--i': i } }, t.k, t.v, t.s, h('div', { class: 'sp-bullet', 'aria-hidden': 'true' }, t.bar, t.tick),
+        h('span', { class: 'db-go', 'aria-hidden': 'true' }, chev())), function (el) { Detail.open(listSpec(d.key), el); }, d.label + ': show the list');
+      R.tiles[d.key] = t;
+      tiles.append(t.el);
+    });
+    board.append(h('div', { class: 'db-gauges' }, R.hero, tiles));
+
+    R.tmSub = h('small'); R.tm = h('div', { class: 'db-tm-body' }); R.tmCap = h('div', { class: 'db-tm-cap', 'aria-live': 'off' });
+    board.append(panel('db-map', 'Revenue by category', R.tmSub, function (el) { Detail.open(groupSpec('cat'), el); }, R.tm, R.tmCap));
+
+    R.tlSub = h('small'); R.tlLegend = h('div', { class: 'db-legend' }); R.tl = h('div', { class: 'sp-plots' }); R.tlX = h('div', { class: 'db-tl-x' });
+    board.append(panel('db-trend', 'Revenue & orders', R.tlSub, function (el) { Detail.open(listSpec('revenue'), el); }, R.tlLegend, R.tl, R.tlX));
+
+    R.feedSub = h('small', null, h('span', { class: 'db-live' }, 'LIVE'), ' · latest, any range'); R.feed = h('ul', { class: 'db-feed' });
+    board.append(panel('db-feedp', 'Live orders', R.feedSub, function (el) { Detail.open(listSpec('orders'), el); }, R.feed));
+
+    R.fnSub = h('small'); R.fn = h('div', { class: 'sp-fn-row' });
+    board.append(panel('sp-funnel', 'Checkout funnel', R.fnSub, function (el) { Detail.open(groupSpec('stage'), el); }, R.fn));
+
+    R.r1 = h('ul', { class: 'db-rank' }); R.r2 = h('ul', { class: 'db-rank' }); R.r3 = h('ul', { class: 'db-rank' });
+    R.r1Sub = h('small'); R.r2Sub = h('small'); R.r3Sub = h('small');
+    board.append(panel('db-r1', 'Top products', R.r1Sub, function (el) { Detail.open(groupSpec('product'), el); }, R.r1));
+    board.append(panel('db-r2', 'Top regions', R.r2Sub, function (el) { Detail.open(groupSpec('region'), el); }, R.r2));
+    board.append(panel('db-r3', 'Traffic sources', R.r3Sub, function (el) { Detail.open(groupSpec('source'), el); }, R.r3));
+
+  }
+
+  /* ── render ───────────────────────────────────────────────────────────── */
+  function render(poll) {
+    var board = $('board');
+    state.nums = [];
+    var first = !state.entered[state.range];
+    state.entered[state.range] = true;
+    if (first && !still()) { board.classList.add('is-enter'); clearTimeout(state.timers.enter); state.timers.enter = setTimeout(function () { board.classList.remove('is-enter'); }, ENTER_MS); }
+    document.querySelectorAll('.db-chip').forEach(function (b) { var on = b.dataset.r === state.range; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    $('stamp').textContent = new Date(state.now).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · updated ' + new Date(state.now).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    var al = alerts();
+    renderAlarm(al);   // first: the banner changes the board's height, so it goes in before anything measures
+    // fill every auto-height zone first; the treemap and the whole-row lists measure their boxes last,
+    // otherwise they measure a row that is about to shrink when the funnel strip gets its content
+    renderHero(); renderTiles(); renderFunnel(al); renderTrend(); renderFeed(); renderRanks();
+    renderMap(); [R.feed, R.r1, R.r2, R.r3].forEach(fitRows);
+    if (poll) runRefreshLine();
+  }
+
+  /* a change vs last week only gets a colour when it is bigger than day-to-day noise (|z| >= 2);
+     otherwise the arrow stays grey. A partial Tuesday of a mid-size shop is noisy, and amber that
+     cries wolf teaches people to ignore amber. */
+  var Z_SIG = 2;
+  function delta(curV, prevV, dir, pt, z) {
+    var rel = prevV ? (curV - prevV) / prevV : 0, txt;
+    if (pt) { var d = curV - prevV; txt = Math.abs(d) < .005 ? '± 0 pt' : (d > 0 ? '▲ ' : '▼ ') + Math.abs(d).toFixed(2) + ' pt'; }
+    else if (!prevV) txt = curV ? 'new' : '± 0%';
+    else txt = Math.abs(rel) < .005 ? '± 0%' : (rel > 0 ? '▲ ' : '▼ ') + Math.round(Math.abs(rel) * 100) + '%';
+    var good = (curV - prevV) * dir;
+    return { txt: txt, rel: rel, z: z, tone: !(Math.abs(z) >= Z_SIG) ? 'flat' : good > 0 ? 'ok' : 'p3' };
+  }
+  function zCount(a, b) { return (a - b) / Math.sqrt(Math.max(1, a + b)); }                                  // Poisson counts
+  function zMoney(a, b, sq) { return (a - b) / Math.sqrt(Math.max(1, sq)); }                                 // compound Poisson: sq = sum of squared amounts, both periods
+  function zRate(o1, s1, o2, s2) { var p = (o1 + o2) / Math.max(1, s1 + s2), se = Math.sqrt(p * (1 - p) * (1 / Math.max(1, s1) + 1 / Math.max(1, s2))); return se ? (o1 / Math.max(1, s1) - o2 / Math.max(1, s2)) / se : 0; }
+  function zMean(r1, r2) {
+    function mv(r) { var n = r.length, m = n ? sum(r, 'total') / n : 0, v = 0; r.forEach(function (x) { v += (x.total - m) * (x.total - m); }); return [n, m, n > 1 ? v / (n - 1) : 0]; }
+    var a = mv(r1), b = mv(r2), se = Math.sqrt(a[2] / Math.max(1, a[0]) + b[2] / Math.max(1, b[0]));
+    return se ? (a[1] - b[1]) / se : 0;
+  }
+  function arc(r, f0, f1) {
+    var a0 = (f0 * 360 - 90) * Math.PI / 180, a1 = (f1 * 360 - 90) * Math.PI / 180;
+    return 'M' + (60 + r * Math.cos(a0)).toFixed(2) + ' ' + (60 + r * Math.sin(a0)).toFixed(2) + ' A' + r + ' ' + r + ' 0 ' + (f1 - f0 > .5 ? 1 : 0) + ' 1 ' + (60 + r * Math.cos(a1)).toFixed(2) + ' ' + (60 + r * Math.sin(a1)).toFixed(2);
+  }
+
+  function renderHero() {
+    var B = cur(), rows = list('revenue', B), rev = M.revenue(rows), tgt = targetFor(B), pace = paceFor(B);
+    var proj = pace > 0 ? Math.round(rev * tgt / pace) : rev, prevRev = value('revenue', prev());
+    var behind = rev < pace * .95;   // within 5 % of the plan counts as on pace; behind is amber ("watch"), never red
+    R.hero.classList.toggle('tone-p3', behind);
+    R.heroK.textContent = 'Revenue · ' + scope();
+    countUp(R.heroBig, 'hero', rev, usd);
+    reg(R.heroBig, listSpec('revenue'), rev, 'hero revenue');
+    R.heroBig.classList.toggle('is-long', usd(rev).length > 9);
+    fill(R.heroOf, 'of ', h('b', null, usd(tgt)), ' target', state.range === 'today' ? '' : ' for these ' + rangeDays() + ' days');
+    var byDev = DEMO.DEVICES.map(function (d) { return { d: d, v: sum(rows.filter(function (o) { return o.device === d.key; }), 'total') }; });
+    state.check.devices = sum(byDev, 'v');
+    // the ring is the target: one segment per device, a tick where we should be by now, dashes to the projection
+    var C = 2 * Math.PI * 48, acc = 0, scale = Math.max(rev, tgt) || 1;
+    R.ring.replaceChildren(svg('circle', { class: 'sp-ring-halo', cx: 60, cy: 60, r: 57 }), svg('circle', { class: 'sp-ring-track', cx: 60, cy: 60, r: 48 }));
+    byDev.forEach(function (x, i) {
+      var len = C * x.v / scale;
+      if (len > 0) R.ring.append(svg('circle', { class: 'sp-seg sh-' + (i + 1), cx: 60, cy: 60, r: 48, 'stroke-dasharray': Math.max(0, len - 2).toFixed(2) + ' ' + C.toFixed(2), 'stroke-dashoffset': (-acc).toFixed(2), transform: 'rotate(-90 60 60)' }));
+      acc += len;
+    });
+    var fNow = Math.min(1, rev / scale), fProj = Math.min(1, proj / scale), fPace = Math.min(1, pace / scale);
+    if (fProj - fNow > .015) R.ring.append(svg('path', { class: 'sp-proj', d: arc(48, fNow + .01, fProj) }));
+    var a = (fPace * 360 - 90) * Math.PI / 180;
+    R.ring.append(svg('line', { class: 'sp-tick', x1: (60 + 38 * Math.cos(a)).toFixed(2), y1: (60 + 38 * Math.sin(a)).toFixed(2), x2: (60 + 58 * Math.cos(a)).toFixed(2), y2: (60 + 58 * Math.sin(a)).toFixed(2) }));
+    R.ring.append(svg('text', { class: 'sp-ring-pct', x: 60, y: 63 }, pct(tgt ? rev / tgt * 100 : 0, 0)), svg('text', { class: 'sp-ring-sub', x: 60, y: 77 }, 'of target'));
+    // phase-locked orbit and halo: the same angle after every re-render, no jump
+    var orbit = svg('g', { class: 'sp-orbit' }, svg('circle', { cx: 60, cy: 4, r: 3.2 }));
+    orbit.style.animationDelay = -(Date.now() % 7000) + 'ms';
+    R.ring.append(orbit);
+    R.ring.querySelector('.sp-ring-halo').style.animationDelay = -(Date.now() % 60000) + 'ms';
+    R.heroSub.replaceChildren.apply(R.heroSub, byDev.map(function (x, i) {
+      var spec = fieldList('device', x.d.key, x.d.label + ' orders', 'Device = ' + x.d.label);
+      return subClick(h('span', { class: 'db-pchip sh-' + (i + 1) + (x.v ? '' : ' is-zero') }, h('i'), x.d.label + ' ', reg(h('b', null, usdK(x.v)), spec, x.v, 'device ' + x.d.key)), function (el) { Detail.open(spec, el); }, x.d.label + ': ' + usd(x.v) + ', open these orders');
+    }));
+    var diff = rev - pace;
+    fill(R.stPace.k, 'Vs pace · ', state.range === 'today' ? hhmm(state.now) : 'now');
+    R.stPace.v.className = 'sp-stat-v is-tone';
+    fill(R.stPace.v, (diff >= 0 ? '+' : '−') + usd(Math.abs(diff)), h('small', null, diff >= 0 ? 'ahead' : behind ? 'behind' : 'on pace'));
+    R.stPace.el.title = 'Where the plan says we should be by now: ' + usd(pace);
+    fill(R.stProj.v, usd(proj), h('small', null, pct(tgt ? proj / tgt * 100 : 0, 0)));
+    R.stProj.el.title = 'Revenue so far × (full target ÷ pace so far)';
+    var dl = delta(rev, prevRev, 1);
+    fill(R.stLast.k, state.range === 'today' ? 'Last ' + weekday(addDays(state.now, -7)) + ' by ' + hhmm(state.now) : 'Prior ' + rangeDays() + ' days');
+    fill(R.stLast.v, reg(h('span', null, usd(prevRev)), listSpec('revenue', prev(), 'Revenue, ' + cmpLong()), prevRev, 'comparison revenue'), h('small', null, dl.txt));
+  }
+
+  function renderTiles() {
+    var B = cur(), P = prev(), hours = Math.max(1, (B[1] - B[0]) / HOUR);
+    TILES.forEach(function (d) {
+      var t = R.tiles[d.key], rows = list(d.key, B), prows = list(d.key, P), v = M[VIEWS[d.key].measure](rows), pv = M[VIEWS[d.key].measure](prows);
+      var z = d.key === 'conv' ? zRate(sum(rows, 'orders'), sum(rows, 'sessions'), sum(prows, 'orders'), sum(prows, 'sessions')) : d.key === 'aov' ? zMean(rows, prows) : zCount(v, pv);
+      var dl = delta(v, pv, d.dir, d.pt, z);
+      countUp(t.v, 'tile.' + d.key, v, d.fmt);
+      reg(t.v, listSpec(d.key), v, 'tile ' + d.key);
+      if (d.key === 'conv') regPct(t.v, listSpec('orders'), listSpec('sessions'), v, 2, 'conversion = orders ÷ sessions');
+      t.el.className = t.el.className.replace(/\btone-\w+\b/g, '').trim() + ' tone-' + dl.tone;
+      var ctx;
+      if (d.key === 'orders') ctx = [h('b', null, int(v / hours)), ' per hour'];
+      else if (d.key === 'conv') ctx = [h('b', null, int(M.sessions(rows))), ' sessions'];
+      else if (d.key === 'aov') ctx = [h('b', null, (sum(list('orders', B), 'units') / Math.max(1, list('orders', B).length)).toFixed(1)), ' items per order'];
+      else if (d.key === 'refunds') ctx = [reg(h('b', null, usd(sum(rows, 'total'))), Object.assign(listSpec('refunds'), { measure: 'revenue' }), sum(rows, 'total'), 'refunded amount'), ' refunded'];
+      else {
+        var carts = value('added', B), share = v / Math.max(1, carts) * 100;
+        ctx = [regPct(h('b', null, pct(share, 0)), listSpec('abandoned'), listSpec('added'), share, 0, 'abandoned ÷ all carts'), ' of carts · ', reg(h('b', null, usdK(sum(rows, 'total'))), Object.assign(listSpec('abandoned'), { measure: 'revenue' }), sum(rows, 'total'), 'value left in carts'), ' left'];
+      }
+      fill(t.s, h('b', { class: 'sp-d' }, dl.txt), ' vs ' + cmpShort() + ' · ', ctx);
+      var top = Math.max(v, pv) * 1.12 || 1;
+      t.bar.style.transform = 'scaleX(' + Math.min(1, v / top).toFixed(3) + ')';
+      t.tick.style.setProperty('--t', (Math.min(1, pv / top) * 100).toFixed(1) + '%');
+      t.el.title = d.label + ' ' + d.fmt(v) + ' ' + scope() + ' · bar = now, tick = ' + cmpLong() + ' (' + d.fmt(pv) + ') · coloured only when the change is beyond normal noise (z = ' + z.toFixed(1) + ')';
+    });
+  }
+
+  /* categories: from order lines, so the tiles add up to the hero */
+  function catGroups(B) {
+    var m = new Map();
+    pool(['orders'], B).forEach(function (o) {
+      o.lines.forEach(function (l) {
+        var g = m.get(l.p.cat);
+        if (!g) { g = { key: l.p.cat, v: 0, v2: 0, units: 0, n: 0, last: null, prods: new Map() }; m.set(l.p.cat, g); }
+        g.v += l.net; g.v2 += l.net * l.net; g.units += l.qty; if (g.last !== o) { g.n += 1; g.last = o; }
+        g.prods.set(l.p, (g.prods.get(l.p) || 0) + l.net);
+      });
+    });
+    return Array.from(m.values()).map(function (g) { var best = null, bv = -1; g.prods.forEach(function (v, p) { if (v > bv) { bv = v; best = p; } }); g.top = best; return g; })
+      .sort(function (a, b) { return b.v - a.v || a.key.localeCompare(b.key); });
+  }
+  function squarify(values, W, H) {
+    var total = values.reduce(function (s, v) { return s + v; }, 0), out = [], x = 0, y = 0, w = W, hgt = H;
+    if (!total || W <= 0 || H <= 0) return values.map(function () { return { x: 0, y: 0, w: 0, h: 0 }; });
+    var sizes = values.map(function (v) { return v * W * H / total; }), row = [], i = 0;
+    function worst(r, side) { var s = 0, mx = 0, mn = Infinity; r.forEach(function (v) { s += v; mx = Math.max(mx, v); mn = Math.min(mn, v); }); return Math.max(side * side * mx / (s * s), (s * s) / (side * side * mn)); }
+    function lay(r) {
+      var s = r.reduce(function (a, b) { return a + b; }, 0);
+      if (w >= hgt) { var cw = s / hgt, cy = y; r.forEach(function (v) { out.push({ x: x, y: cy, w: cw, h: v / cw }); cy += v / cw; }); x += cw; w -= cw; }
+      else { var ch = s / w, cx = x; r.forEach(function (v) { out.push({ x: cx, y: y, w: v / ch, h: ch }); cx += v / ch; }); y += ch; hgt -= ch; }
+    }
+    while (i < sizes.length) {
+      var side = Math.min(w, hgt);
+      if (!row.length || worst(row.concat(sizes[i]), side) <= worst(row, side)) { row.push(sizes[i]); i += 1; }
+      else { lay(row); row = []; }
+    }
+    if (row.length) lay(row);
+    return out;
+  }
+  function renderMap() {
+    var B = cur(), groups = catGroups(B), prevBy = {}, MAX = 11, total = sum(groups, 'v');
+    catGroups(prev()).forEach(function (g) { prevBy[g.key] = g; });
+    groups.forEach(function (g) { var p = prevBy[g.key] || { v: 0, v2: 0 }; g.d = delta(g.v, p.v, 1, false, zMoney(g.v, p.v, g.v2 + p.v2)); });
+    state.check.cats = total;
+    var shown = groups.slice(0, MAX), rest = groups.slice(MAX);
+    var items = shown.map(function (g) { return { g: g }; });
+    if (rest.length) items.push({ rest: rest, v: sum(rest, 'v') });
+    R.tmSub.textContent = groups.length + ' categories · ' + scope() + ' · Δ vs ' + cmpShort();
+    R.tmSub.title = 'Tile size = revenue. Green or amber only when the change vs ' + cmpLong() + ' is beyond normal noise; grey otherwise.';
+    var W = R.tm.clientWidth, H = R.tm.clientHeight;
+    var rects = squarify(items.map(function (it) { return it.g ? it.g.v : it.v; }), W, H);
+    var keep = state.spot.i, focusKey = document.activeElement && R.tm.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    state.spot.items = [];
+    R.tm.replaceChildren();
+    if (!items.length) { R.tm.append(h('div', { class: 'db-none' }, 'No sales yet in this range.')); R.tmCap.replaceChildren(); return; }
+    items.forEach(function (it, i) {
+      var r = rects[i], gap = 2, area = r.w * r.h;
+      var name = it.g ? it.g.key : '+' + it.rest.length + ' more';
+      // a single long word in a thin tile: one line with an ellipsis (the title has the full name), not a clipped word
+      var size = (area < 2600 ? 'is-tiny' : area < 7000 ? 'is-small' : '') + (r.w - 20 < Math.max.apply(null, name.split(' ').map(function (wd) { return wd.length; })) * 7.4 ? ' is-narrow' : '');
+      if (r.h < 58) size += ' is-short';
+      var v = it.g ? it.g.v : it.v, fs = Math.max(13, Math.min(32, Math.sqrt(area) / 5.4)), iw = r.w - gap, ih = r.h - gap;
+      if (Math.min(iw, ih) < 18) size += ' is-sliver';
+      else if (area >= 2600 && ih < fs * 1.1 + 30) size += ' is-line';
+      var tone = it.g && it.g.d.tone !== 'flat' ? it.g.d.tone : 'in';   // neutral = the revenue colour
+      var tile = h('button', { type: 'button', 'data-key': it.g ? it.g.key : '+rest', class: 'db-tm-tile ' + size + (it.rest ? ' is-rest' : '') + (tone === 'in' ? ' is-calm' : ''), style: { left: (r.x + gap / 2) + 'px', top: (r.y + gap / 2) + 'px', width: Math.max(0, r.w - gap) + 'px', height: Math.max(0, r.h - gap) + 'px', '--c': 'var(--' + tone + ')', '--i': i, '--fs': fs + 'px' },
+        title: name + ': ' + usd(v) + (it.g ? ' · ' + it.g.d.txt + ' vs ' + cmpShort() + ' · open its products' : ''),
+        'aria-label': name + ': ' + usd(v) + (it.g ? ', ' + it.g.d.txt + ' vs ' + cmpShort() : '') + ', open',
+        onclick: function () { Detail.open(it.g ? productGroupSpec(it.g.key) : groupSpec('cat'), tile); },
+        onmouseenter: function () { spotTo(i, true); }, onfocus: function () { spotTo(i, true); },
+        onmouseleave: function () { state.spot.hold = false; }, onblur: function () { state.spot.hold = false; } },
+        h('span', { class: 'db-tm-name' }, name), it.g ? reg(h('span', { class: 'db-tm-n' }, usdK(v)), productGroupSpec(it.g.key), v, 'category ' + name) : h('span', { class: 'db-tm-n' }, usdK(v)), it.g ? h('span', { class: 'sp-tm-d' }, it.g.d.txt) : null);
+      R.tm.append(tile);
+      // a value that cannot be read whole is not shown at all (title and aria-label carry it), never clipped to "$2"
+      var nEl = tile.querySelector('.db-tm-n');
+      if (nEl && nEl.offsetWidth && (nEl.offsetLeft + nEl.offsetWidth > tile.clientWidth - 2 || nEl.offsetTop + nEl.offsetHeight > tile.clientHeight)) tile.classList.add('is-sliver');
+      if (focusKey === tile.dataset.key) tile.focus({ preventScroll: true });
+      state.spot.items.push({ it: it, el: tile, v: v, total: total });
+    });
+    if (keep >= 0 && keep < state.spot.items.length) spotTo(keep);
+    else { state.spot.i = -1; spotNext(); }
+  }
+  /* the spotlight walks the biggest categories and reads them out underneath */
+  function spotTo(i, hold) {
+    var items = state.spot.items; if (!items.length) return;
+    state.spot.i = ((i % items.length) + items.length) % items.length;
+    if (hold) state.spot.hold = true;
+    items.forEach(function (x, k) { x.el.classList.toggle('is-spot', k === state.spot.i); });
+    var s = items[state.spot.i], g = s.it.g;
+    fill(R.tmCap, g ? h('span', { class: 'db-pill', style: { '--c': 'var(--' + g.d.tone + ')' } }, g.d.txt) : null, h('span', null, g ? g.key : 'Other categories'), h('b', null, usd(s.v)),
+      h('span', null, pct(s.v / (s.total || 1) * 100, 0) + ' of revenue'), g && g.top ? h('span', { class: 'sp-cap-top', title: g.top.name }, 'top: ' + g.top.name) : null);
+  }
+  function spotNext() {
+    clearTimeout(state.spot.timer);
+    var n = Math.min(6, state.spot.items.length);
+    if (!n) return;
+    if (!state.spot.hold && !Detail.isOpen()) spotTo((state.spot.i + 1) % n);
+    if (still() || document.hidden || Detail.isOpen()) return;
+    state.spot.timer = setTimeout(spotNext, SPOT_MS);
+  }
+
+  /* trend: revenue (with last week's ghost) above, orders below, one time axis */
+  function niceMax(v) { if (v <= 0) return 1; var e = Math.pow(10, Math.floor(Math.log10(v))), steps = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]; for (var i = 0; i < steps.length; i++) if (steps[i] * e >= v) return steps[i] * e; return 10 * e; }
+  function renderTrend() {
+    var B = cur(), k = shiftDays(), start = B[0], end = addDays(midnight(state.now), 1), edges = [], t;
+    for (t = start; t < end; t = state.range === 'today' ? addHours(t, 1) : state.range === '7d' ? addHours(t, 6) : addDays(t, 1)) edges.push(t);
+    var nb = edges.length; edges.push(end);
+    function idx(ts) { var lo = 0, hi = nb - 1; while (lo < hi) { var m = (lo + hi + 1) >> 1; if (edges[m] <= ts) lo = m; else hi = m - 1; } return lo; }
+    var rev = new Array(nb).fill(0), ord = new Array(nb).fill(0), pRev = new Array(nb).fill(0), pOrd = new Array(nb).fill(0);
+    pool(['orders'], B).forEach(function (o) { var b = idx(o.ts); rev[b] += o.total; ord[b] += 1; });
+    pool(['orders'], [addDays(start, -k), addDays(end, -k) - 1]).forEach(function (o) { var ts = addDays(o.ts, k); if (ts < start || ts >= end) return; var b = idx(ts); pRev[b] += o.total; pOrd[b] += 1; });
+    var nowB = idx(state.now), span = end - start;
+    function fx(i) { return ((edges[i] + edges[i + 1]) / 2 - start) / span; }
+    var W = 1000, H = 300;
+    var rMax = niceMax(Math.max.apply(null, rev.slice(0, nowB + 1).concat(pRev)) * 1.05), oMax = niceMax(Math.max.apply(null, ord.slice(0, nowB + 1).concat(pOrd)) * 1.05);
+    function line(arr, n, max) { var p = []; for (var i = 0; i < n; i++) p.push((i ? 'L' : 'M') + (fx(i) * W).toFixed(1) + ' ' + (H - arr[i] / max * H * .94).toFixed(1)); return p.join(' '); }
+    var done = nowB;   // buckets before the one we are in are complete
+    var defs = svg('defs', null, svg('linearGradient', { id: 'spArea', x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: '0', 'stop-color': '#a594ff', 'stop-opacity': '.24' }), svg('stop', { offset: '1', 'stop-color': '#a594ff', 'stop-opacity': '0' })));
+    var grid = function () { return [.06, .53].map(function (f) { return svg('line', { class: 'db-tl-grid', x1: 0, x2: W, y1: (f * H).toFixed(1), y2: (f * H).toFixed(1) }); }); };   // the max and half lines
+    var revPath = done > 0 ? line(rev, done, rMax) : '';
+    var s1 = svg('svg', { class: 'db-tl-svg', viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, defs, grid(),
+      svg('path', { class: 'sp-ghost', d: line(pRev, nb, rMax) }),
+      done > 1 ? svg('path', { class: 'db-tl-area', d: revPath + ' L' + (fx(done - 1) * W).toFixed(1) + ' ' + H + ' L' + (fx(0) * W).toFixed(1) + ' ' + H + ' Z', fill: 'url(#spArea)' }) : null,
+      done > 0 ? svg('path', { class: 'db-tl-line', d: revPath, stroke: 'var(--in)', pathLength: 1 }) : null);
+    var cols = [];
+    for (var i = 0; i <= nowB; i++) {
+      var x0 = (edges[i] - start) / span * W, x1 = (edges[i + 1] - start) / span * W, pad = (x1 - x0) * .2, hh = ord[i] / oMax * H * .94;
+      cols.push(svg('rect', { class: 'sp-col' + (i === nowB ? ' is-part' : ''), x: (x0 + pad).toFixed(1), y: (H - hh).toFixed(1), width: Math.max(1, x1 - x0 - 2 * pad).toFixed(1), height: Math.max(0, hh).toFixed(1), style: '--i:' + i }));
+    }
+    var s2 = svg('svg', { class: 'db-tl-svg', viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, grid(), svg('path', { class: 'sp-ghost', d: line(pOrd, nb, oMax) }), cols);
+    var unit = state.range === 'today' ? 'hour' : state.range === '7d' ? '6 h' : 'day';
+    var p1 = h('div', { class: 'sp-plot' }, s1, h('span', { class: 'db-tl-y', style: { top: '6%' } }, usdK(rMax)), h('span', { class: 'db-tl-y', style: { top: '53%' } }, usdK(rMax / 2)), h('span', { class: 'sp-plot-k' }, 'Revenue / ' + unit));
+    var p2 = h('div', { class: 'sp-plot' }, s2, h('span', { class: 'db-tl-y', style: { top: '6%' } }, int(oMax)), h('span', { class: 'db-tl-y', style: { top: '53%' } }, int(oMax / 2)), h('span', { class: 'sp-plot-k' }, 'Orders / ' + unit));
+    var nowX = (state.now - start) / span * 100;
+    var cross = h('div', { class: 'db-tl-cross', hidden: true }), tip = h('div', { class: 'db-tl-tip', hidden: true });
+    fill(R.tl, p1, p2, h('div', { class: 'sp-now', style: { left: nowX + '%' } }), cross, tip);
+    var totR = rev.reduce(function (a, b) { return a + b; }, 0), totO = ord.reduce(function (a, b) { return a + b; }, 0), totP = pRev.slice(0, nowB).reduce(function (a, b) { return a + b; }, 0);
+    state.check.trendRev = totR; state.check.trendOrd = totO;
+    R.tlLegend.replaceChildren(h('span', { style: { '--c': 'var(--in)' } }, h('i'), 'Revenue ', reg(h('b', null, usdK(totR)), listSpec('revenue'), totR, 'trend revenue')), h('span', { style: { '--c': 'var(--sky)' } }, h('i'), 'Orders ', reg(h('b', null, int(totO)), listSpec('orders'), totO, 'trend orders')), h('span', null, h('i', { class: 'is-dash' }), cmpShort()));
+    R.tlSub.textContent = 'per ' + unit + ' · dashed = ' + cmpShort();
+    var fmtT = function (ts) { return state.range === 'today' ? hhmm(ts) : state.range === '7d' ? weekday(ts) + ' ' + hhmm(ts) : dayLabel(ts); };
+    R.tlX.className = 'db-tl-x' + (state.range === '7d' ? ' is-days' : '');
+    if (state.range === 'today') R.tlX.replaceChildren.apply(R.tlX, ['00:00', '06:00', '12:00', '18:00', '24:00'].map(function (s) { return h('span', null, s); }));
+    else if (state.range === '7d') R.tlX.replaceChildren.apply(R.tlX, [0, 1, 2, 3, 4, 5, 6].map(function (d) { return h('span', null, weekday(addDays(start, d))); }));
+    else R.tlX.replaceChildren.apply(R.tlX, [0, 7, 14, 21, 29].map(function (d) { return h('span', null, dayLabel(addDays(start, d))); }));
+    var hover = -1;
+    R.tl.onmousemove = function (e) {
+      var box = R.tl.getBoundingClientRect(), f = (e.clientX - box.left) / box.width, i;
+      for (i = 0; i < nb - 1 && edges[i + 1] <= start + f * span; i++) { /* find bucket */ }
+      hover = i;
+      var x = fx(i) * box.width;
+      cross.hidden = false; tip.hidden = false; cross.style.left = x + 'px';
+      tip.style.left = Math.min(box.width - 170, Math.max(0, x + 8)) + 'px';
+      var later = i > nowB;
+      tip.replaceChildren(h('div', null, h('b', null, fmtT(edges[i]) + (i === nowB ? ' (so far)' : ''))),
+        later ? h('div', null, 'not yet') : [h('div', null, 'Revenue ', h('b', null, usd(rev[i]))), h('div', null, 'Orders ', h('b', null, int(ord[i])))],
+        h('div', null, cmpShort() + ' ', h('b', null, usd(pRev[i])), ' · ', h('b', null, int(pOrd[i]))), later ? null : h('div', null, 'click: open these orders'));
+    };
+    R.tl.onmouseleave = function () { cross.hidden = true; tip.hidden = true; hover = -1; };
+    R.tl.onclick = function (e) {
+      e.stopPropagation();
+      if (hover < 0 || hover > nowB) { Detail.open(listSpec('revenue'), R.tl); return; }
+      var a = edges[hover], b = Math.min(edges[hover + 1] - 1, state.now);
+      Detail.open({ kind: 'list', title: 'Orders ' + fmtT(a) + '–' + (state.range === '30d' ? 'midnight' : hhmm(edges[hover + 1])), crumb: fmtT(a), kicker: 'Orders placed in this ' + unit + (hover === nowB ? ', so far' : ''), src: ['orders'], B: [a, b], test: any, measure: 'revenue' }, R.tl);
+    };
+  }
+
+  /* live feed: the newest orders, whatever the range */
+  function renderFeed() {
+    var rows = state.orders.slice(0, 14), seen = state.seenFeed;
+    state.seenFeed = new Set(rows.map(function (x) { return x.id; }));
+    keepFocus(R.feed, function () { R.feed.replaceChildren.apply(R.feed, rows.length ? rows.map(function (x, i) {
+      var fresh = seen && !seen.has(x.id) && !still(), big = x.total >= 30000;
+      return h('li', { class: 'db-fi' + (fresh ? ' is-new' : '') + (big ? ' is-big' : ''), 'data-key': x.id, style: { '--c': x.hold ? 'var(--p3)' : big ? 'var(--in)' : 'var(--flat)', '--i': i }, tabindex: 0, role: 'button', 'aria-label': 'Order ' + x.id + ', ' + usd(x.total),
+        onclick: function (e) { e.stopPropagation(); Detail.open(recordSpec(x), e.currentTarget); },
+        onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); Detail.open(recordSpec(x), e.currentTarget); } } },
+        h('span', { class: 'sp-fi-amt' }, usd(x.total)),
+        h('div', { style: { 'min-width': 0 } }, h('div', { class: 'db-fi-t', title: x.lines.map(function (l) { return l.p.name; }).join(', ') }, x.lines[0].p.name, x.lines.length > 1 ? h('small', null, '+' + (x.lines.length - 1)) : null),
+          h('div', { class: 'db-fi-m' }, h('span', null, x.region.code), h('span', null, x.source), h('span', null, x.device))),
+        h('div', { class: 'db-fi-r' }, ago(x.ts), h('br'), statusOf(x)));
+    }) : [h('li', { class: 'db-none' }, 'No orders yet today.')]); });
+  }
+
+  /* checkout funnel: stages, step rates, the worst leak pulses */
+  function renderFunnel(al) {
+    var B = cur(), P = prev();
+    var v = STAGES.map(function (s) { return value(s.key, B); }), pv = STAGES.map(function (s) { return value(s.key, P); });
+    state.check.stages = v;
+    // the leak: the step whose pass-through rate fell the most against last week, beyond noise (z <= -2)
+    var leak = -1, worst = -Z_SIG;
+    for (var i = 1; i < v.length; i++) { var z = zRate(v[i], v[i - 1], pv[i], pv[i - 1]); if (z <= worst) { worst = z; leak = i; } }
+    var crit = al.some(function (a) { return a.key === 'declines'; });
+    R.fnSub.textContent = 'sessions to order · ' + scope() + ' · declines last 30 min ' + pct((state.declineRate || 0) * 100) + ', red at ' + pct(DECLINE_RED * 100, 0);
+    R.fnSub.title = R.fnSub.textContent;
+    keepFocus(R.fn, function () {
+    R.fn.replaceChildren(h('div', { class: 'sp-fn-line', 'aria-hidden': 'true' }, h('i')));
+    STAGES.forEach(function (s, i) {
+      var heat = i === leak ? Math.min(1, (-worst - Z_SIG) / 3) : 0, isCrit = crit && s.key === 'payment';
+      var n = h('span', { class: 'sp-st-n' }, '—');
+      var sub = i === 0 ? [h('b', null, '100%'), ' of sessions'] : [h('b', null, pct(v[i] / Math.max(1, v[0]) * 100, v[i] / v[0] < .1 ? 2 : 1)), ' of sessions'];
+      if (s.key === 'payment') { var nd = value('declined', B); sub = sub.concat([' · ', reg(h('b', null, int(nd)), listSpec('declined'), nd, 'declined'), ' declined']); }
+      var el = clickable(h('div', { class: 'sp-st' + (i === leak ? ' is-leak' : '') + (isCrit ? ' is-crit' : ''), 'data-key': s.key, style: { '--heat': heat.toFixed(2), '--i': i } },
+        n, h('span', { class: 'sp-st-node', 'aria-hidden': 'true' }, h('i')), h('span', { class: 'sp-st-l' }, s.label), h('span', { class: 'sp-st-s' }, sub)),
+        function (node) { Detail.open(listSpec(s.key), node); }, s.label + ': ' + int(v[i]));
+      countUp(n, 'st.' + s.key, v[i], int);
+      reg(n, listSpec(s.key), v[i], 'stage ' + s.key);
+      R.fn.append(el);
+      if (i) {
+        var rate = v[i] / Math.max(1, v[i - 1]), prate = pv[i] / Math.max(1, pv[i - 1]), d = (rate - prate) * 100;
+        var label = pct(rate * 100, 0) + (i === leak ? ' ▼ ' + Math.abs(d).toFixed(1) + ' pt' : '');
+        R.fn.append(regPct(h('button', { type: 'button', 'data-key': 'step' + i, class: 'sp-step' + (i === leak ? ' is-leak' : ''), style: { left: (i / STAGES.length * 100) + '%' }, title: pct(rate * 100) + ' went on from ' + STAGES[i - 1].label.toLowerCase() + ' (' + pct(prate * 100) + ' ' + cmpShort() + '). Open who dropped out here',
+          onclick: function (e) { e.stopPropagation(); Detail.open(dropSpec(i), e.currentTarget); } }, label), listSpec(s.key), listSpec(STAGES[i - 1].key), rate * 100, 0, 'step ' + STAGES[i - 1].key + ' → ' + s.key));
+      }
+    });
+    });
+  }
+  function dropSpec(i) {
+    var B = cur(), from = STAGES[i - 1].label, to = STAGES[i].label.toLowerCase();
+    if (i <= 2) return Object.assign(listSpec(STAGES[i - 1].key), { title: from + ' → ' + to, crumb: 'Step ' + i, kicker: 'Sessions are anonymous, so this step opens its traffic segments · ' + scope() });
+    var stage = { 3: 'cart', 4: 'checkout', 5: 'payment' }[i];
+    return { kind: 'list', title: 'Dropped out before ' + to, crumb: 'Step ' + i, kicker: 'Abandoned carts that stopped at the ' + stage + ' step · ' + scope(), src: ['carts'], B: B, test: function (x) { return x.stage === stage; }, measure: 'count' };
+  }
+
+  /* rankings */
+  function prodGroups(B, cat) {
+    var m = new Map();
+    pool(['orders'], B).forEach(function (o) { o.lines.forEach(function (l) { if (cat && l.p.cat !== cat) return; var g = m.get(l.p); if (!g) { g = { p: l.p, v: 0, units: 0, n: 0 }; m.set(l.p, g); } g.v += l.net; g.units += l.qty; g.n += 1; }); });
+    return Array.from(m.values()).sort(function (a, b) { return b.v - a.v || a.p.name.localeCompare(b.p.name); });
+  }
+  function fieldGroups(B, field) {
+    var m = new Map();
+    pool(['orders'], B).forEach(function (o) { var k = field === 'region' ? o.region.code : o[field]; var g = m.get(k); if (!g) { g = { key: k, v: 0, n: 0, sample: o }; m.set(k, g); } g.v += o.total; g.n += 1; });
+    return Array.from(m.values()).sort(function (a, b) { return b.v - a.v || String(a.key).localeCompare(String(b.key)); });
+  }
+  function renderRanks() {
+    var B = cur();
+    var prods = prodGroups(B);
+    R.r1Sub.textContent = prods.length + ' products sold · ' + scope();
+    rank(R.r1, prods.map(function (g) { return { label: g.p.name, sub: int(g.units) + ' sold', v: g.v, title: g.p.name + ' · ' + g.p.cat + ' · ' + int(g.units) + ' units · ' + usd(g.v), open: function () { return productList(g.p); } }; }), 'product');
+    var regs = fieldGroups(B, 'region');
+    R.r2Sub.textContent = regs.length + ' regions · by revenue';
+    rank(R.r2, regs.map(function (g) { return { label: g.sample.region.name, sub: g.key + ' · ' + int(g.n) + ' orders', v: g.v, title: g.sample.region.name + ': ' + usd(g.v) + ' from ' + int(g.n) + ' orders', open: function () { return fieldList('region', g.key, g.sample.region.name, 'Region = ' + g.sample.region.name); } }; }), 'region');
+    var srcs = fieldGroups(B, 'source'), segs = pool(['segs'], B), conv = {};
+    srcs.forEach(function (g) { conv[g.key] = M.conv(segs.filter(function (s) { return s.source === g.key; })); });
+    R.r3Sub.textContent = srcs.length + ' sources · revenue · conversion';
+    rank(R.r3, srcs.map(function (g) { return { label: g.key, sub: pct2(conv[g.key]) + ' conv', v: g.v, title: g.key + ': ' + usd(g.v) + ' · ' + int(g.n) + ' orders · ' + pct2(conv[g.key]) + ' conversion', open: function () { return fieldList('source', g.key, g.key, 'Source = ' + g.key); } }; }), 'source');
+  }
+  function rank(ul, rows, name) {
+    var top = rows.slice(0, 8), max = top.length ? top[0].v : 1;
+    keepFocus(ul, function () { ul.replaceChildren.apply(ul, top.length ? top.map(function (g, i) {
+      var bk = name + ':' + g.label, w = (g.v / max).toFixed(3), spec = g.open();
+      var li = h('li', { class: 'db-rk', 'data-key': g.label, style: { '--i': i, '--w': state.bars[bk] || 0 }, title: g.title },
+        h('span', { class: 'db-rk-i' }, i + 1), h('span', { class: 'db-rk-name' }, g.label, h('small', null, g.sub)),
+        h('span', { class: 'db-rk-bar', 'aria-hidden': 'true' }, h('i')), reg(h('span', { class: 'db-rk-v' }, usdK(g.v)), spec, g.v, name + ' ' + g.label));
+      clickable(li, function (el) { Detail.open(g.open(), el); }, g.label + ': ' + usd(g.v));
+      // bars move from the width they had, not from zero (rows are rebuilt on every poll)
+      setTimeout(function () { li.style.setProperty('--w', w); state.bars[bk] = w; }, 30);
+      return li;
+    }) : [h('li', { class: 'db-none' }, 'No sales in this range yet.')]); });
+  }
+  /* a list shows only the rows that fit whole; the panel's Details has the rest */
+  function fitRows(ul) {
+    var rows = Array.prototype.slice.call(ul.children);
+    rows.forEach(function (li) { li.hidden = false; });
+    var limit = ul.clientHeight;
+    if (!limit) return;
+    rows.forEach(function (li) { if (li.offsetTop - ul.offsetTop + li.offsetHeight > limit + 1) li.hidden = true; });
+  }
+  function runRefreshLine() {
+    var el = $('refresh');
+    el.style.setProperty('--poll', (POLL_MS / 1000) + 's');
+    el.classList.remove('is-run'); void el.offsetWidth; el.classList.add('is-run');
+  }
+
+  /* ── detail specs ─────────────────────────────────────────────────────── */
+  function listSpec(view, B, title) {
+    var v = VIEWS[view];
+    return { kind: 'list', view: view, title: title || v.title + (B ? '' : ' · ' + scope()), crumb: title ? 'Compare' : v.title, kicker: v.kicker(), src: v.src, B: B || cur(), test: v.test, measure: v.measure };
+  }
+  function fieldList(field, val, title, label) {
+    return { kind: 'list', title: title, crumb: String(title), kicker: label + ' · orders placed ' + scope(), src: ['orders'], B: cur(), measure: 'revenue',
+      test: function (x) { return (field === 'region' ? x.region.code : x[field]) === val; } };
+  }
+  function productList(p) {
+    return { kind: 'list', title: p.name, crumb: p.name, kicker: p.sku + ' · ' + p.cat + ' · orders with this product · ' + scope(), src: ['orders'], B: cur(), measure: lineSum(function (l) { return l.p === p; }),
+      test: function (o) { return o.lines.some(function (l) { return l.p === p; }); }, line: function (l) { return l.p === p; }, lineLabel: p.name };
+  }
+  function catList(cat) {
+    return { kind: 'list', title: cat, crumb: cat, kicker: 'Orders with ' + cat.toLowerCase() + ' · ' + scope(), src: ['orders'], B: cur(), measure: lineSum(function (l) { return l.p.cat === cat; }),
+      test: function (o) { return o.lines.some(function (l) { return l.p.cat === cat; }); }, line: function (l) { return l.p.cat === cat; }, lineLabel: cat.toLowerCase() };
+  }
+  function productGroupSpec(cat) {
+    var B = cur();
+    return { kind: 'groups', title: cat, crumb: cat, kicker: 'Products in ' + cat.toLowerCase() + ' by revenue · ' + scope() + ' · a row opens its orders', unit: 'products', fmt: usd,
+      groups: function () { return prodGroups(B, cat).map(function (g) { return { label: g.p.name, sub: g.p.sku + ' · ' + g.units + ' units', v: g.v, p: g.p }; }); },
+      child: function (g) { return productList(g.p); }, extra: function () { return h('button', { type: 'button', class: 'dt-link', onclick: function () { Detail.open(catList(cat)); } }, 'All orders with ' + cat.toLowerCase()); } };
+  }
+  function groupSpec(name) {
+    var B = cur();
+    var G = {
+      cat: { title: 'Revenue by category', unit: 'categories', fmt: usd, groups: function () { return catGroups(B).map(function (g) { return { label: g.key, sub: 'top: ' + (g.top ? g.top.name : '—'), v: g.v, key: g.key }; }); }, child: function (g) { return productGroupSpec(g.key); } },
+      product: { title: 'Top products', unit: 'products', fmt: usd, groups: function () { return prodGroups(B).map(function (g) { return { label: g.p.name, sub: g.p.cat + ' · ' + g.units + ' units', v: g.v, p: g.p }; }); }, child: function (g) { return productList(g.p); } },
+      region: { title: 'Top regions', unit: 'regions', fmt: usd, groups: function () { return fieldGroups(B, 'region').map(function (g) { return { label: g.sample.region.name, sub: g.key + ' · ' + int(g.n) + ' orders', v: g.v, key: g.key }; }); }, child: function (g) { return fieldList('region', g.key, g.label, 'Region = ' + g.label); } },
+      source: { title: 'Traffic sources', unit: 'sources', fmt: usd, groups: function () { return fieldGroups(B, 'source').map(function (g) { return { label: g.key, sub: int(g.n) + ' orders', v: g.v, key: g.key }; }); }, child: function (g) { return fieldList('source', g.key, g.label, 'Source = ' + g.label); } },
+      stage: { title: 'Checkout funnel', unit: 'stages', fmt: int, keepOrder: true, groups: function () { return STAGES.map(function (s) { return { label: s.label, sub: VIEWS[s.key].kicker(), v: value(s.key, B), key: s.key }; }); }, child: function (g) { return listSpec(g.key); } }
+    }[name];
+    G.kind = 'groups'; G.crumb = G.title; G.kicker = (name === 'stage' ? 'Every stage, ' : 'Everything in the ranking, not only the rows that fit · ') + scope();
+    return G;
+  }
+  function recordSpec(x) {
+    var t = { order: 'Order ', cart: 'Abandoned cart ', refund: 'Refund ', seg: 'Traffic segment ' }[x.kind] + x.id;
+    return { kind: 'record', title: t, crumb: x.id, kicker: (x.kind === 'seg' ? 'Hour starting ' : x.kind === 'refund' ? 'Issued ' : 'Placed ') + clock(x.ts), rec: x };
+  }
+  function statusOf(x) {
+    if (x.kind === 'cart') return x.reason === 'declined' ? 'declined' : 'abandoned';
+    if (x.kind === 'refund') return 'refunded';
+    if (x.kind === 'seg') return '';
+    var rf = x.refunds.filter(function (r) { return r.ts <= state.now; });
+    if (rf.length) return rf.some(function (r) { return !r.line; }) ? 'refunded' : 'part refunded';
+    var age = state.now - x.ts;
+    if (x.hold && age < 36 * HOUR) return 'on hold';
+    return age < 90 * MIN ? 'paid' : age < 6 * HOUR ? 'packing' : age < 3 * DAY ? 'shipped' : 'delivered';
+  }
+
+  /* ── search: words, "phrases", -exclude, field:value, total:>200 ──────── */
+  var ALIAS = { category: 'cat', state: 'region', channel: 'source', amount: 'total', value: 'total', customer: 'cust', payment: 'pay', code: 'promo', conversion: 'conv' };
+  var NUMERIC = { total: 1, items: 1, sessions: 1, orders: 1, conv: 1 };
+  var HELP = {
+    orders: 'product, cat, region, source, device, pay, promo, status, cust',
+    carts: 'product, cat, region, source, device, stage, reason, cust',
+    refunds: 'product, cat, region, reason, order',
+    segs: 'hour, source, device, sessions, orders, conv'
+  };
+  function fx(x) {
+    if (x._f) return x._f;
+    var f = { id: x.id };
+    if (x.kind === 'order' || x.kind === 'cart') {
+      f.product = x.lines.map(function (l) { return l.p.name; }).join(' | '); f.sku = x.lines.map(function (l) { return l.p.sku; }).join(' ');
+      f.cat = x.lines.map(function (l) { return l.p.cat; }).join(' | '); f.region = x.region.code + ' ' + x.region.name;
+      f.source = x.source; f.device = x.device; f.cust = x.cust;
+      if (x.kind === 'order') { f.pay = x.pay; f.promo = x.promo ? x.promo.code : 'none'; }
+      else { f.stage = x.stage; f.reason = x.reason; }
+    } else if (x.kind === 'refund') {
+      f.order = x.order.id; f.product = x.line ? x.line.p.name : x.order.lines.map(function (l) { return l.p.name; }).join(' | ');
+      f.cat = x.line ? x.line.p.cat : x.order.lines.map(function (l) { return l.p.cat; }).join(' | '); f.region = x.region.code + ' ' + x.region.name; f.reason = x.reason;
+    } else {
+      f.hour = hhmm(x.ts); f.date = dayLabel(x.ts); f.source = x.source; f.device = x.device;
+    }
+    x._f = f; x._h = Object.keys(f).map(function (k) { return f[k]; }).join(' ').toLowerCase();
+    return f;
+  }
+  function numOf(x, f) {
+    if (f === 'total') return x.kind === 'seg' ? x.revenue / 100 : x.total / 100;
+    if (f === 'items') return x.units;
+    if (f === 'conv') return x.sessions ? x.orders / x.sessions * 100 : 0;
+    return x[f];
+  }
+  function parseQuery(q) {
+    var toks = [], re = /(-?)(?:(\w+):)?("([^"]*)"|\S+)/g, m;
+    while ((m = re.exec(q))) toks.push({ neg: m[1] === '-', field: m[2] ? (ALIAS[m[2].toLowerCase()] || m[2].toLowerCase()) : null, val: (m[4] != null ? m[4] : m[3]).toLowerCase() });
+    return toks.filter(function (t) { return t.val; });
+  }
+  function tokenHit(x, t) {
+    var f = fx(x);
+    if (t.field && NUMERIC[t.field]) {
+      var m = /^(>=|<=|>|<|=)?(\d+(?:\.\d+)?)$/.exec(t.val), n = numOf(x, t.field), k;
+      if (!m || n == null) return false;
+      k = +m[2];
+      return m[1] === '>' ? n > k : m[1] === '<' ? n < k : m[1] === '>=' ? n >= k : m[1] === '<=' ? n <= k : Math.round(n) === k;
+    }
+    if (t.field === 'status') return statusOf(x).indexOf(t.val) === 0;
+    // field:value matches from the start of a word, so region:co finds Colorado but not New Mexico
+    if (t.field) { if (f[t.field] == null) return false; var v = String(f[t.field]).toLowerCase(), at = v.indexOf(t.val); while (at > 0 && /[a-z0-9]/.test(v.charAt(at - 1))) at = v.indexOf(t.val, at + 1); return at >= 0; }
+    return (x._h + ' ' + statusOf(x)).indexOf(t.val) >= 0;
+  }
+  function matches(x, toks) { return toks.every(function (t) { return tokenHit(x, t) !== t.neg; }); }
+
+  /* ── the detail window ────────────────────────────────────────────────── */
+  var Detail = (function () {
+    var stack = [], opener = null, timer = null;
+    var dt = $('dt'), scrim = $('dtScrim'), q = $('dtQ'), body = $('dtBody'), count = $('dtCount');
+    function top() { return stack[stack.length - 1]; }
+    function rows(spec) { return pool(spec.src, spec.B).filter(spec.test); }
+    function measure(spec, r) {
+      if (spec.kind === 'groups') return sum(spec.groups(), 'v');
+      return (typeof spec.measure === 'function' ? spec.measure : M[spec.measure || 'count'])(r || rows(spec));
+    }
+    function open(spec, from) { if (dt.hidden) { opener = from || document.activeElement; stack = []; } stack.push({ spec: spec, q: '', shown: PAGE }); clearTimeout(state.spot.timer); show(); }
+    function close() { dt.hidden = true; scrim.hidden = true; stack = []; if (opener && opener.focus) opener.focus(); spotNext(); }
+    function back(i) { stack = stack.slice(0, i + 1); show(); }
+    function show() {
+      var f = top(), s = f.spec;
+      dt.hidden = false; scrim.hidden = false;
+      $('dtTitle').textContent = s.title; $('dtKicker').textContent = s.kicker || '';
+      var crumbs = $('dtCrumbs'); crumbs.replaceChildren();
+      stack.forEach(function (x, i) {
+        if (i) crumbs.append(h('span', { 'aria-hidden': 'true' }, '›'));
+        crumbs.append(i === stack.length - 1 ? h('span', { 'aria-current': 'page' }, x.spec.crumb || x.spec.title) : h('button', { type: 'button', onclick: function () { back(i); } }, x.spec.crumb || x.spec.title));
+      });
+      q.value = f.q; q.hidden = s.kind === 'record';
+      var help = $('dtHelp'), kind = s.kind === 'list' ? (s.src.length > 1 ? 'carts' : s.src[0]) : null;
+      help.hidden = s.kind !== 'list';
+      if (kind) fill(help, 'Words match anywhere · ', h('code', null, 'field:value'), ' (' + HELP[kind] + ') · ', h('code', null, kind === 'segs' ? 'sessions:>300' : 'total:>200'), ' · ', h('code', null, '-word'), ' excludes · ', h('code', null, '"exact phrase"'));
+      q.placeholder = s.kind === 'groups' ? 'Filter these ' + (s.unit || 'groups') + '…' : kind === 'segs' ? 'Search… e.g. source:email  device:mobile  hour:14  conv:>4' : 'Search… e.g. region:CO  source:email  total:>250  -promo:none  "down parka"';
+      draw();
+      setTimeout(function () { (s.kind === 'record' ? $('dtClose') : q).focus(); }, 20);
+    }
+    function mark(text, toks) {
+      var words = toks.filter(function (t) { return !t.neg && !t.field && t.val; }).map(function (t) { return t.val; });
+      if (!words.length) return text;
+      var re = new RegExp('(' + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'ig');
+      return String(text).split(re).map(function (part, i) { return i % 2 ? h('mark', { class: 'dt-mark' }, part) : part; });
+    }
+    function summary(s, hits, all) {
+      var kind = s.src.length > 1 ? 'baskets' : s.src[0], noun = { orders: 'orders', carts: 'carts', refunds: 'refunds', segs: 'segments', baskets: 'carts' }[kind];
+      var out = [h('b', null, int(hits.length)), (all != null ? ' of ' + int(all) : '') + ' ' + noun];
+      if (kind === 'orders') out.push(' · ' + usd(sum(hits, 'total')) + (hits.length ? ' · avg ' + usdC(sum(hits, 'total') / hits.length) : ''));
+      if (kind === 'carts') out.push(' · ' + usd(sum(hits, 'total')) + ' in carts');
+      if (kind === 'refunds') out.push(' · ' + usd(sum(hits, 'total')) + ' refunded');
+      if (kind === 'segs') out.push(' · ' + int(M.sessions(hits)) + ' sessions · ' + int(sum(hits, 'orders')) + ' orders · ' + pct2(M.conv(hits)));
+      if (kind === 'baskets') out.push(' · ' + int(hits.filter(function (x) { return x.kind === 'order'; }).length) + ' ordered');
+      if (s.line) { var lv = 0, u = 0; hits.forEach(function (o) { o.lines.forEach(function (l) { if (s.line(l)) { lv += l.net; u += l.qty; } }); }); out.push(' · ' + usd(lv) + ' of ' + s.lineLabel + ' · ' + int(u) + ' units'); }
+      return out;
+    }
+    function rowFor(x, toks) {
+      var amt, title, meta, right, c = 'var(--flat)';
+      if (x.kind === 'order') { amt = usdC(x.total); title = x.lines.map(function (l) { return l.p.name + (l.qty > 1 ? ' ×' + l.qty : ''); }).join(', '); meta = x.id + ' · ' + x.region.code + ' · ' + x.source + ' · ' + x.device + ' · ' + x.cust + (x.promo ? ' · ' + x.promo.code : ''); right = [ago(x.ts) + ' ago', h('br'), statusOf(x)]; c = x.hold ? 'var(--p3)' : x.total >= 30000 ? 'var(--in)' : 'var(--ok)'; }
+      else if (x.kind === 'cart') { amt = usdC(x.total); title = x.lines.map(function (l) { return l.p.name; }).join(', '); meta = x.id + ' · left at ' + x.stage + ' · ' + x.region.code + ' · ' + x.source + ' · ' + x.device; right = [ago(x.ts) + ' ago', h('br'), statusOf(x)]; c = x.reason === 'declined' ? 'var(--p3)' : 'var(--flat)'; }
+      else if (x.kind === 'refund') { amt = '−' + usdC(x.total); title = x.line ? x.line.p.name : 'Whole order ' + x.order.id; meta = x.id + ' · ' + x.order.id + ' · ' + x.reason + ' · ' + x.region.code; right = [ago(x.ts) + ' ago', h('br'), 'refunded']; }
+      else { amt = pct(x.sessions ? x.orders / x.sessions * 100 : 0, 1); title = hhmm(x.ts) + ' · ' + x.source + ' · ' + x.device; meta = x.id + ' · ' + int(x.sessions) + ' sessions · ' + int(x.orders) + ' orders · ' + usd(x.revenue); right = dayLabel(x.ts); c = 'var(--sky)'; }
+      return h('li', { class: 'dt-row', style: { '--c': c }, tabindex: 0, role: 'button', onclick: function () { open(recordSpec(x)); }, onkeydown: keyGo(function () { open(recordSpec(x)); }) },
+        h('span', { class: 'dt-amt' }, amt), h('div', { style: { 'min-width': 0 } }, h('div', { class: 'dt-row-t' }, mark(title, toks)), h('div', { class: 'dt-row-m' }, mark(meta, toks))), h('div', { class: 'dt-row-r' }, right));
+    }
+    function draw() {
+      var f = top(), s = f.spec, toks = parseQuery(f.q);
+      body.scrollTop = 0;
+      if (s.kind === 'record') { count.textContent = ''; body.replaceChildren(record(s.rec)); return; }
+      if (s.kind === 'groups') {
+        var gs = s.groups(), max = Math.max.apply(null, gs.map(function (g) { return g.v; }).concat([1])), gq = f.q.toLowerCase();
+        var hits = gs.filter(function (g) { return !gq || (g.label + ' ' + g.sub).toLowerCase().indexOf(gq) >= 0; });
+        count.replaceChildren(h('b', null, int(hits.length)), ' of ' + int(gs.length) + ' ' + (s.unit || 'groups') + (s.fmt === usd ? ' · ' + usd(sum(hits, 'v')) : ''));
+        body.replaceChildren(hits.length ? h('ul', { class: 'dt-list' }, hits.slice(0, f.shown).map(function (g, i) {
+          return h('li', { class: 'dt-grow', tabindex: 0, role: 'button', onclick: function () { open(s.child(g)); }, onkeydown: keyGo(function () { open(s.child(g)); }) },
+            h('span', { class: 'db-rk-i' }, i + 1), h('span', { class: 'db-rk-name' }, mark(g.label, [{ val: gq }]), g.sub ? h('small', null, g.sub) : null),
+            h('span', { class: 'db-rk-bar', 'aria-hidden': 'true' }, h('i', { style: { transform: 'scaleX(' + (g.v / max).toFixed(3) + ')' } })), h('span', { class: 'db-rk-v' }, (s.fmt || int)(g.v)));
+        }), more(hits.length, f), s.extra ? h('div', { class: 'dt-rel' }, s.extra()) : null) : h('div', { class: 'dt-empty' }, 'No ' + (s.unit || 'group') + ' matches “' + f.q + '”.'));
+        return;
+      }
+      var all = rows(s), hitsL = toks.length ? all.filter(function (x) { return matches(x, toks); }) : all;
+      count.replaceChildren.apply(count, summary(s, hitsL, toks.length ? all.length : null));
+      body.replaceChildren(hitsL.length ? h('ul', { class: 'dt-list' }, hitsL.slice(0, f.shown).map(function (x) { return rowFor(x, toks); }), more(hitsL.length, f))
+        : h('div', { class: 'dt-empty' }, all.length ? 'Nothing matches “' + f.q + '”. Try fewer words, or remove a field: filter.' : 'Nothing here yet in this range.'));
+    }
+    function more(total, f) { return total > f.shown ? h('button', { class: 'dt-more', type: 'button', onclick: function () { f.shown += PAGE; draw(); } }, 'Show ' + Math.min(PAGE, total - f.shown) + ' more') : null; }
+    function keyGo(fn) { return function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } }; }
+    function rel(label, spec) { return h('button', { type: 'button', onclick: function () { open(spec); } }, label); }
+    function dl(pairs) { return h('dl', { class: 'dt-rec' }, pairs.filter(Boolean).map(function (kv) { return [h('dt', null, kv[0]), h('dd', null, kv[1])]; })); }
+    function linesOf(x) { return h('ul', { class: 'dt-lines' }, x.lines.map(function (l) { return h('li', null, h('div', null, l.p.name + (l.qty > 1 ? ' × ' + l.qty : ''), ' ', h('span', null, l.p.sku + ' · ' + l.p.cat)), h('b', null, usdC(l.net))); })); }
+    function record(x) {
+      if (x.kind === 'order') return h('div', null, dl([['Status', statusOf(x)], ['Total', usdC(x.total) + ' · ' + x.units + ' item' + (x.units > 1 ? 's' : '')], ['Items', linesOf(x)], ['Placed', clock(x.ts) + ' (' + ago(x.ts) + ' ago)'],
+        ['Customer', x.cust + ' customer'], ['Region', x.region.name + ' (' + x.region.code + ')'], ['Source', x.source], ['Device', x.device], ['Payment', x.pay], ['Promo', x.promo ? x.promo.code + (x.promo.off ? ' · ' + Math.round(x.promo.off * 100) + '% off' : ' · free shipping') : 'none'],
+        x.refunds.length ? ['Refunds', h('div', { class: 'dt-rel', style: { padding: 0 } }, x.refunds.map(function (r) { return rel(r.id + ' · −' + usdC(r.total), recordSpec(r)); }))] : null]),
+        h('div', { class: 'dt-rel' }, rel('Same region: ' + x.region.name, fieldList('region', x.region.code, x.region.name, 'Region = ' + x.region.name)), rel('Same source: ' + x.source, fieldList('source', x.source, x.source, 'Source = ' + x.source)),
+          rel('Orders with ' + x.lines[0].p.name, productList(x.lines[0].p)), rel('Traffic segment ' + x.seg.id, recordSpec(x.seg))));
+      if (x.kind === 'cart') return h('div', null, dl([['Status', statusOf(x)], ['Left at', x.stage + ' step' + (x.reason === 'declined' ? ' · payment declined by the provider' : '')], ['Value', usdC(x.total)], ['Items', linesOf(x)],
+        ['Created', clock(x.ts) + ' (' + ago(x.ts) + ' ago)'], ['Customer', x.cust + ' customer'], ['Region', x.region.name + ' (' + x.region.code + ')'], ['Source', x.source], ['Device', x.device]]),
+        h('div', { class: 'dt-rel' }, rel('Same step: ' + x.stage, { kind: 'list', title: 'Left at the ' + x.stage + ' step', crumb: x.stage, kicker: 'Abandoned carts · ' + scope(), src: ['carts'], B: cur(), measure: 'count', test: function (c) { return c.stage === x.stage; } }),
+          rel('Orders with ' + x.lines[0].p.name, productList(x.lines[0].p)), rel('Traffic segment ' + x.seg.id, recordSpec(x.seg))));
+      if (x.kind === 'refund') return h('div', null, dl([['Amount', '−' + usdC(x.total)], ['Reason', x.reason], ['Issued', clock(x.ts) + ' (' + ago(x.ts) + ' ago)'], ['Order', rel(x.order.id + ' · placed ' + clock(x.order.ts), recordSpec(x.order))],
+        ['Refunded', x.line ? x.line.p.name + ' (' + x.line.p.sku + ')' : 'the whole order'], ['Region', x.region.name + ' (' + x.region.code + ')']]),
+        h('div', { class: 'dt-rel' }, rel('Same reason: ' + x.reason, { kind: 'list', title: 'Refunds: ' + x.reason, crumb: x.reason, kicker: 'Refunds issued ' + scope(), src: ['refunds'], B: cur(), measure: 'count', test: function (r) { return r.reason === x.reason; } })));
+      var segOrders = { kind: 'list', title: 'Orders in ' + x.id, crumb: 'Orders', kicker: 'Orders from ' + x.source + ' on ' + x.device + ', ' + clock(x.ts) + ' hour', src: ['orders'], B: [x.ts, addHours(x.ts, 1) - 1], measure: 'revenue', test: function (o) { return o.seg === x; } };
+      var segCarts = { kind: 'list', title: 'Abandoned carts in ' + x.id, crumb: 'Carts', kicker: 'Carts from ' + x.source + ' on ' + x.device + ', ' + clock(x.ts) + ' hour', src: ['carts'], B: [x.ts, addHours(x.ts, 1) - 1], measure: 'count', test: function (c) { return c.seg === x; } };
+      return h('div', null, dl([['Hour', clock(x.ts) + '–' + hhmm(addHours(x.ts, 1))], ['Source', x.source], ['Device', x.device], ['Sessions', int(x.sessions)], ['Viewed a product', int(x.viewed)], ['Carts', int(x.carts)],
+        ['Reached checkout', int(x.checkout)], ['Reached payment', int(x.payment)], ['Orders', int(x.orders)], ['Conversion', pct2(x.sessions ? x.orders / x.sessions * 100 : 0)], ['Revenue', usdC(x.revenue)]]),
+        h('div', { class: 'dt-rel' }, rel('Orders in this segment', segOrders), rel('Abandoned carts in this segment', segCarts)));
+    }
+    q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { var f = top(); if (!f) return; f.q = q.value.trim(); f.shown = PAGE; draw(); }, 220); });
+    $('dtClose').addEventListener('click', close);
+    scrim.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) {
+      if (dt.hidden) return;
+      if (e.key === 'Escape') {   // clear the search, then go back a level, then close
+        e.preventDefault();
+        if (q.value) { q.value = ''; q.dispatchEvent(new Event('input')); }
+        else if (stack.length > 1) back(stack.length - 2); else close();
+      }
+      if (e.key === 'Tab') { // keep focus inside the window
+        var fo = Array.prototype.filter.call(dt.querySelectorAll('button, input, [tabindex="0"]'), function (el) { return !el.hidden && el.offsetParent !== null; });
+        if (!fo.length) return;
+        var first = fo[0], last = fo[fo.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    return { open: open, close: close, isOpen: function () { return !dt.hidden; }, value: function (spec) { return measure(spec); } };
+  })();
+
+  /* ── data loop: poll, demo stream, pause while hidden ─────────────────── */
+  function load() {   // one poll: move the data to now, then re-render every number (never only some)
+    state.now = clockNow();
+    if (!state.orders.length) { var S = DEMO.generate(state.now); state.orders = S.orders; state.carts = S.carts; state.refunds = S.refunds; state.segs = S.segs; }
+    else DEMO.advance(state.now);
+    render(true);
+  }
+  function setRange(r) { if (r === state.range) return; state.range = r; try { localStorage.setItem('sp.range', r); } catch (e) { /* ignore */ } state.seenFeed = null; state.spot.i = -1; render(true); }
+  /* no separate demo stream: the demo shop runs at the model's own rate (about one order every
+     2 min mid-afternoon), and each 30 s poll brings in whatever happened meanwhile */
+  function schedule() {
+    clearInterval(state.timers.poll);
+    if (document.hidden) return;
+    state.timers.poll = setInterval(load, POLL_MS);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { clearInterval(state.timers.poll); clearTimeout(state.spot.timer); state.spot.timer = null; return; }
+    load(); schedule(); spotNext();
+  });
+  var resizeT = null;
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { [R.r1, R.r2, R.r3, R.feed].forEach(fitRows); }, 150); });
+  /* the treemap lays itself out again whenever its own box changes size (layout settling, resize, zoom) */
+  function watchMap() {
+    var size = '';
+    if (window.ResizeObserver) new ResizeObserver(function () { var k = R.tm.clientWidth + 'x' + R.tm.clientHeight; if (size && k !== size) renderMap(); size = k; }).observe(R.tm);
+  }
+
+  /* self-test: every card number must equal the measure of the list it opens */
+  window.Board = {
+    selfTest: function () {
+      if (!state.orders.length) return ['no data loaded yet'];
+      var bad = [], n = 0, near = function (a, b) { return Math.abs(a - b) <= Math.max(1e-6, Math.abs(b) * 1e-9); };
+      state.nums.forEach(function (r) {
+        if (!r.el.isConnected) return;
+        n += 1;
+        if (r.num) { var a = Detail.value(r.num), b = Detail.value(r.den), want = pct(b ? a / b * 100 : 0, r.dp); if (want !== r.shown) bad.push(r.label + ': shows ' + r.shown + ' but ' + a + ' ÷ ' + b + ' = ' + want); return; }
+        var shown = Number(r.el.dataset.count), det = Detail.value(r.spec);
+        if (!near(shown, det)) bad.push(r.label + ': card ' + shown + ' vs detail ' + det);
+      });
+      var hero = Number(R.heroBig.dataset.count);
+      if (!near(state.check.cats, hero)) bad.push('treemap total ' + state.check.cats + ' vs hero ' + hero);
+      if (!near(state.check.devices, hero)) bad.push('device split ' + state.check.devices + ' vs hero ' + hero);
+      if (!near(state.check.trendRev, hero)) bad.push('trend revenue ' + state.check.trendRev + ' vs hero ' + hero);
+      if (!near(state.check.trendOrd, Number(R.tiles.orders.v.dataset.count))) bad.push('trend orders ' + state.check.trendOrd + ' vs orders tile');
+      if (state.check.stages[5] !== Number(R.tiles.orders.v.dataset.count)) bad.push('funnel ordered vs orders tile');
+      return bad.length ? bad : 'ok: ' + n + ' numbers equal their detail totals';
+    },
+    /* a view key opens its list (orders, conv, stage keys…), a ranking key its full ranking (cat, product, region, stage,
+       source), and a record id its record (KO-402118, CT-…, RF-…) */
+    open: function (view, q) {
+      var rec = /^(KO|CT|RF)-\d+$/.test(view) && [].concat(state.orders, state.carts, state.refunds).filter(function (x) { return x.id === view; })[0];
+      if (rec) Detail.open(recordSpec(rec));
+      else if (VIEWS[view]) Detail.open(listSpec(view));
+      else if (/^(cat|product|region|source|stage)$/.test(view)) Detail.open(groupSpec(view));
+      else return false;
+      if (q) { var el = $('dtQ'); el.value = q; el.dispatchEvent(new Event('input')); }
+      return true;
+    }
+  };
+
+  build();
+  load();
+  watchMap();
+  schedule();
+  /* deep links for demos and screenshots: #open=orders&q=region:CO · #open=region · #open=KO-402118 · #range=7d · #demo=declines */
+  if (HASH.open) window.Board.open(HASH.open, HASH.q);
+})();
+</script>
+</body>
+</html>

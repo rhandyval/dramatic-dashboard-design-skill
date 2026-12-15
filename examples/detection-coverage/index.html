@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Halcyon Labs · Detection Coverage</title>
+<!--
+  Detection Coverage: an example board for the dramatic-dashboard skill.
+  Halcyon Labs is an invented company. Every number is demo data generated in the page from a fixed seed.
+
+  The one question: "Which ATT&CK techniques could we actually detect today?"
+  It measures capability, not attacks, so there is NO RED anywhere (requester: "don't use red at all").
+  Colour code:  proven (a rule fired) = green  ·  rule exists but silent = amber  ·  no rule (blind spot) = grey
+                noise / false positives = violet  ·  rules, alert flow and interaction = cyan
+
+  Zone map (one screen on landscape 1100 × 600 and up; stacks and scrolls below 1100 px):
+  ┌ header: ● DETECTION COVERAGE · Halcyon Labs · Demo data · fired within [30 d 90 d 180 d] · updated ── refresh line ┐
+  ├ hero: proven coverage ring (4/12) ─────┬ tiles: enabled · proven · silent rules · blind spots · noisy (8/12) ──────┤ how much can we see?
+  ├ coverage by tactic: 14 lanes (7/12) ───┬ alerts per day (5/12) ─────────────────────────────────────────────────────┤ where are the gaps?
+  │   spotlight walks the biggest gaps     ├ watch list, rotates every 15 s (5/12) ─────────────────────────────────────┤ what to fix next
+  └ most active techniques (4/12) ─────────┴ log sources by volume (4/12) ──────┴ rules by false-positive rate (4/12) ──┘ what is behind it
+
+  Panel → question → data shape → visual
+    hero            How much of ATT&CK can we prove we detect?  ratio + 3-way split    ring with segments, target tick, big %
+    tiles           What are the next five figures?             counts                  KPI tiles with share bars
+    tactic lanes    Where are the gaps, tactic by tactic?       14 ordered stages × 3   lanes: one 100 % segmented bar per tactic
+    alerts per day  How is the alert flow changing?             daily series, 2 lines   lines with area, crosshair, scan band
+    watch list      What should we fix next?                    3 short ranked lists    rotating list (15 s), tabs + progress line
+    rankings        Which techniques / sources / rules?         rankings                horizontal bars
+  Left out on purpose: no ATT&CK heat-matrix (202 cells cannot be read from across the room; the lanes answer
+  "where are the gaps" faster), no gauge, no world map (location is not the decision here).
+-->
+<style>
+:root {
+  --bg: #060d18; --bg-2: #0a1424;
+  --panel: rgba(10, 19, 33, .88);
+  --line: rgba(120, 170, 220, .14); --line-2: rgba(120, 170, 220, .26);
+  --text: #e6f0fa; --dim: #8195aa; --faint: #56697d;
+  --ok: #2fe6a6;     /* proven: an enabled rule fired */
+  --in: #22d3ee;     /* rules, alert flow, interaction, focus */
+  --vi: #a78bfa;     /* noise: false positives */
+  --warn: #f5b13a;   /* silent: a rule exists but has not fired */
+  --none: #8d9db2;   /* blind spot: no rule. Grey on purpose: a gap is work to do, not danger */
+  --off: #5d7085;    /* disabled rule */
+  --hud: 'Chakra Petch', 'DIN Alternate', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --ui: Inter, 'SF Pro Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --gap: clamp(8px, 1.1vh, 14px);
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --hatch: repeating-linear-gradient(135deg, color-mix(in srgb, var(--none) 50%, transparent) 0 3px, color-mix(in srgb, var(--none) 20%, transparent) 3px 6px);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: radial-gradient(120% 90% at 50% 0%, var(--bg-2), var(--bg) 60%); color: var(--text); font: 400 14px/1.4 var(--ui); }
+body::after { /* slow aurora in cyan and green: depth, never a warning tint */
+  content: ''; position: fixed; inset: -15%; z-index: -1; pointer-events: none;
+  background: radial-gradient(36% 30% at 18% 30%, rgba(47, 230, 166, .045), transparent 70%), radial-gradient(34% 30% at 82% 72%, rgba(34, 211, 238, .055), transparent 70%);
+  animation: db-aurora 36s ease-in-out infinite alternate;
+}
+button { font: inherit; color: inherit; }
+.db-app { display: flex; flex-direction: column; gap: var(--gap); padding: clamp(8px, 1.3vh, 16px) clamp(10px, 1.2vw, 22px); min-height: 100vh; }
+
+/* ── head ─────────────────────────────────────────────────────────────── */
+.db-head { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.db-head h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 clamp(.9rem, 1.9vh, 1.15rem)/1.2 var(--hud); letter-spacing: .14em; text-transform: uppercase; }
+.db-zone { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.db-zone::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--ok); animation: db-ping 2s ease-out infinite; }
+.db-src { font: 500 .74rem/1.3 var(--mono); color: var(--dim); }
+.db-demo { font: 600 .62rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text); padding: 4px 7px; border-radius: 5px; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(230, 240, 250, .34); }
+.db-stamp { margin-left: auto; font: 500 .72rem/1.3 var(--mono); color: var(--faint); white-space: nowrap; }
+.db-refresh { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; }
+.db-refresh i { display: block; height: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, rgba(34, 211, 238, .12), var(--in)); }
+.db-refresh.is-run i { animation: db-fill var(--poll, 20s) linear both; }
+.db-range { display: inline-flex; align-items: center; gap: 8px; }
+.db-range-k { font: 600 .6rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
+.db-chips { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+.db-chip { font: 600 .66rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); background: none; border: 0; border-radius: 999px; padding: 6px 11px; cursor: pointer; }
+.db-chip:hover { color: var(--text); }
+.db-chip.active { color: var(--text); background: rgba(34, 211, 238, .14); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .35); }
+
+/* ── board grid ───────────────────────────────────────────────────────── */
+.db-board { display: grid; gap: var(--gap); grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-areas:
+    'gg gg gg gg gg gg gg gg gg gg gg gg'
+    'ln ln ln ln ln ln ln tl tl tl tl tl'
+    'ln ln ln ln ln ln ln wl wl wl wl wl'
+    'r1 r1 r1 r1 r2 r2 r2 r2 r3 r3 r3 r3'; }
+.db-panel { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: clamp(8px, 1.2vh, 14px) clamp(12px, 1vw, 16px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.db-ph { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: clamp(4px, .8vh, 10px); min-width: 0; }
+.db-ph h2 { flex: none; margin: 0; font: 600 clamp(.74rem, 1.45vh, .9rem)/1.3 var(--ui); white-space: nowrap; }
+.db-ph-r { flex: 0 1 auto; display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
+.db-ph small { font: 500 clamp(.6rem, 1.12vh, .74rem)/1.3 var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.db-more { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .02); color: var(--dim); font: 600 .64rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; transition: color .2s ease, border-color .2s ease, background-color .2s ease; }
+.db-panel:hover .db-more, .db-more:hover { color: var(--text); border-color: rgba(34, 211, 238, .45); background: rgba(34, 211, 238, .1); }
+.db-chev { width: 12px; height: 12px; transition: transform .2s ease; }
+.db-panel:hover .db-more .db-chev { transform: translateX(2px); }
+
+/* every card opens its details */
+.is-click { cursor: pointer; transition: border-color .25s ease, box-shadow .3s ease, transform .25s ease, background-color .25s ease; }
+.db-panel:hover, .db-tile.is-click:hover, .db-hero.is-click:hover { border-color: var(--line-2); box-shadow: 0 14px 30px -24px rgba(0, 0, 0, .9); }
+.db-tile.is-click:hover, .db-hero.is-click:hover { transform: translateY(-1px); }
+.db-go { position: absolute; top: 9px; right: 9px; z-index: 2; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--dim); background: rgba(255, 255, 255, .04); opacity: 0; transform: translateX(-3px); transition: opacity .2s ease, transform .2s ease; pointer-events: none; }
+.db-go .db-chev { width: 11px; height: 11px; }
+.is-click:hover > .db-go, .is-click:focus-visible > .db-go { opacity: 1; transform: none; color: var(--text); }
+.is-click:focus-visible, .db-chip:focus-visible, .db-more:focus-visible, .dt :focus-visible, .ln-seg:focus-visible, .ln-cnt button:focus-visible, .db-pchip:focus-visible, .wl-tab:focus-visible, .db-legend button:focus-visible, .tl-mark:focus-visible, .ln-cap button:focus-visible { outline: 2px solid var(--in); outline-offset: 1px; }
+
+/* ── hero + tiles ─────────────────────────────────────────────────────── */
+.db-gauges { grid-area: gg; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--gap); }
+.db-hero { --c: var(--ok); position: relative; overflow: hidden; display: flex; align-items: center; gap: clamp(12px, 1.3vw, 24px); min-width: 0; padding: clamp(8px, 1.3vh, 16px) clamp(14px, 1.3vw, 24px); border-radius: 16px; background: var(--panel); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03), 0 24px 60px -30px rgba(0, 0, 0, .9); }
+.db-hero::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px; background: var(--c); }
+.db-hero::after { content: ''; position: absolute; inset: -40% -20% auto auto; width: 70%; height: 180%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 7%, transparent), transparent 70%); }
+.db-ring { position: relative; z-index: 1; flex: none; width: clamp(60px, 10.5vh, 116px); height: auto; overflow: visible; }
+.db-ring-track { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 10; }
+.db-ring-seg { fill: none; stroke-width: 10; transition: stroke-dasharray 1.1s var(--ease-out), stroke-dashoffset 1.1s var(--ease-out); }
+.db-ring-seg.s-proven { stroke: var(--ok); } .db-ring-seg.s-silent { stroke: var(--warn); } .db-ring-seg.s-none { stroke: color-mix(in srgb, var(--none) 50%, transparent); }
+.db-ring-target { stroke: rgba(230, 240, 250, .8); stroke-width: 1.6; stroke-linecap: round; }
+.db-ring-halo { fill: none; stroke: var(--c); stroke-width: 1; stroke-dasharray: 2 7; opacity: .2; transform-box: view-box; transform-origin: 60px 60px; animation: db-spin 60s linear infinite reverse; }
+.db-orbit { transform-box: view-box; transform-origin: 60px 60px; animation: db-spin 7s linear infinite; }
+.db-orbit circle { fill: var(--c); }
+.db-hero-text { position: relative; z-index: 1; min-width: 0; }
+.db-k { font: 600 clamp(.58rem, 1.1vh, .72rem)/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.db-hero-line { display: flex; align-items: center; gap: clamp(10px, 1vw, 16px); margin: clamp(2px, .4vh, 6px) 0 clamp(3px, .6vh, 8px); min-width: 0; }
+.db-big { display: block; font: 700 clamp(1.8rem, min(6.4vh, 3.6vw), 4.2rem)/1 var(--hud); letter-spacing: .02em; color: var(--c); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-hero-frac { min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: clamp(.64rem, 1.3vh, .84rem); color: var(--dim); white-space: nowrap; }
+.db-hero-frac b { color: var(--text); font: 700 1.2em/1 var(--hud); font-variant-numeric: tabular-nums; }
+.db-hero-frac small { font: 500 clamp(.56rem, 1.05vh, .7rem)/1.2 var(--mono); color: var(--faint); }
+.db-hero-frac small i { display: inline-block; width: 1.5px; height: 9px; margin: 0 5px -1px 0; background: rgba(230, 240, 250, .8); border-radius: 1px; }
+.db-hero-sub { display: flex; flex-wrap: wrap; gap: 3px 6px; font-size: clamp(.62rem, 1.2vh, .8rem); color: var(--dim); }
+.db-pchip { --c: var(--in); display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; margin-left: -6px; border: 0; border-radius: 6px; background: none; font-family: var(--mono); font-size: inherit; color: var(--dim); cursor: pointer; transition: background-color .2s ease; }
+.db-pchip + .db-pchip { margin-left: 0; }
+.db-pchip:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+.db-pchip i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+.db-pchip.s-none i { background: var(--hatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--none) 60%, transparent); }
+.db-pchip b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.db-sheen { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.db-sheen::before { content: ''; position: absolute; top: -30%; bottom: -30%; left: 0; width: 32%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .03) 50%, transparent); transform: translateX(-130%) skewX(-14deg); animation: db-sheen 9s ease-in-out infinite 1.6s; }
+.db-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gap); min-width: 0; }
+.db-tile { --c: var(--line-2); position: relative; min-width: 0; display: flex; flex-direction: column; padding: clamp(7px, 1.2vh, 14px) clamp(9px, .9vw, 15px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.db-tile::before { content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 2px; border-radius: 2px; background: var(--c); }
+.tone-ok { --c: var(--ok); } .tone-in { --c: var(--in); } .tone-vi { --c: var(--vi); } .tone-warn { --c: var(--warn); } .tone-none { --c: var(--none); }
+.db-tile-k { display: flex; align-items: center; gap: 7px; font: 600 clamp(.56rem, 1.08vh, .7rem)/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-tile-v { margin: clamp(2px, .5vh, 6px) 0 clamp(2px, .4vh, 4px); font: 700 clamp(1.35rem, 4.3vh, 2.9rem)/1.05 var(--hud); color: var(--c); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-tile-s { font-size: clamp(.6rem, 1.12vh, .74rem); line-height: 1.35; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-tile-s b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+.db-tile-bar { position: relative; margin-top: auto; padding-top: 6px; height: 4px; }
+.db-tile-bar::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, .06); }
+.db-tile-bar i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 3px; background: var(--c); transform: scaleX(0); transform-origin: left; transition: transform 1.2s var(--ease-out); }
+.db-tile.tone-none .db-tile-bar i { background: var(--hatch); }
+
+/* ── coverage lanes: one 100 % bar per tactic ─────────────────────────── */
+.ln-panel { grid-area: ln; }
+.ln-list { position: relative; flex: 1 1 auto; min-height: 0; display: grid; grid-template-rows: auto; grid-auto-rows: minmax(0, 1fr); row-gap: 1px; }
+.ln-head, .ln { display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr) auto 3.3em; grid-template-areas: 'name bar cnt pct'; align-items: center; column-gap: clamp(8px, .9vw, 14px); padding: 0 8px; font-size: clamp(.66rem, 1.42vh, .9rem); }
+.ln-head { padding-bottom: 4px; color: var(--faint); }
+.ln-head > span { font: 600 clamp(.52rem, .98vh, .66rem)/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+.ln-legend { grid-area: bar; display: flex; flex-wrap: wrap; gap: 2px 14px; overflow: hidden; }
+.ln-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.ln-legend i { width: 12px; height: 7px; border-radius: 2px; background: var(--c); }
+.ln-legend i.s-none { background: var(--hatch); }
+.ln-legend i.s-target { width: 1.5px; height: 10px; background: rgba(230, 240, 250, .8); }
+.ln-head .ln-h-cnt { grid-area: cnt; display: flex; gap: 2px; } .ln-head .ln-h-pct { grid-area: pct; text-align: right; }
+.ln-h-cnt i { display: block; min-width: 2.35em; height: 7px; background: linear-gradient(90deg, transparent calc(100% - 9px), var(--c) calc(100% - 9px)); background-clip: content-box; padding-right: 1px; border-radius: 2px; }
+.ln-h-cnt i.s-none { background: linear-gradient(90deg, transparent calc(100% - 9px), color-mix(in srgb, var(--none) 60%, transparent) calc(100% - 9px)); background-clip: content-box; }
+.ln { --c: var(--ok); position: relative; min-height: 0; border-radius: 7px; cursor: pointer; transition: background-color .3s ease, box-shadow .3s ease; }
+.ln:hover { background: rgba(255, 255, 255, .035); }
+.ln.is-spot { background: rgba(34, 211, 238, .055); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .42); }
+.ln.is-flash { animation: db-flash 2.4s ease-out; }
+.ln-name { grid-area: name; min-width: 0; display: flex; align-items: baseline; gap: 7px; white-space: nowrap; overflow: hidden; }
+.ln-name small { flex: none; font: 500 .76em/1 var(--mono); color: var(--faint); }
+.ln-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ln.is-spot .ln-name span { color: var(--text); font-weight: 600; }
+.ln-bar { grid-area: bar; position: relative; display: flex; gap: 2px; height: clamp(8px, 1.3vh, 13px); transform-origin: left center; }
+.ln-bar::after { content: ''; position: absolute; left: var(--target, 65%); top: -3px; bottom: -3px; width: 1.5px; margin-left: -1px; border-radius: 1px; background: rgba(230, 240, 250, .55); pointer-events: none; }
+.ln-seg { min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 3px; cursor: pointer; transition: flex-grow 1s var(--ease-out), box-shadow .2s ease; flex: 0 1 0px; }
+.ln-seg:hover { box-shadow: inset 0 0 0 1px rgba(230, 240, 250, .7); }
+.ln-seg[hidden] { display: none; }
+.ln-seg.s-proven { background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 52%, transparent), color-mix(in srgb, var(--ok) 88%, transparent)); }
+.ln-seg.s-silent { background: color-mix(in srgb, var(--warn) 66%, transparent); }
+.ln-seg.s-none { background: var(--hatch); }
+.ln-cnt { grid-area: cnt; display: flex; gap: 2px; }
+.ln-cnt button { min-width: 2.35em; padding: 2px 0; border: 0; border-radius: 4px; background: none; text-align: right; cursor: pointer; font: 600 clamp(.6rem, 1.22vh, .78rem)/1 var(--mono); font-variant-numeric: tabular-nums; }
+.ln-cnt button:hover { background: rgba(255, 255, 255, .06); }
+.ln-cnt .c-proven { color: var(--ok); } .ln-cnt .c-silent { color: var(--warn); } .ln-cnt .c-none { color: var(--none); }
+.ln-cnt .is-zero { opacity: .35; }
+.ln-pct { grid-area: pct; text-align: right; font: 700 clamp(.78rem, 1.75vh, 1.1rem)/1 var(--hud); color: var(--text); font-variant-numeric: tabular-nums; }
+.ln-pct.is-met { color: var(--ok); }
+.ln-cap { flex: none; display: flex; align-items: center; gap: 8px; min-height: 1.6em; margin-top: 6px; padding: 0 8px; font-size: clamp(.62rem, 1.18vh, .78rem); color: var(--dim); white-space: nowrap; overflow: hidden; }
+.ln-cap > * { flex: none; }
+.ln-cap .ln-cap-k { font: 600 .82em/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--in); }
+.ln-cap b { color: var(--text); font-family: var(--hud); font-size: 1.1em; }
+.ln-cap button { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px; border: 1px solid var(--line-2); border-radius: 999px; background: rgba(255, 255, 255, .02); color: var(--text); font: 500 .95em/1.2 var(--mono); cursor: pointer; white-space: nowrap; }
+.ln-cap button:hover { border-color: rgba(34, 211, 238, .5); }
+.ln-cap .is-news { color: var(--ok); }
+
+/* ── alerts per day ───────────────────────────────────────────────────── */
+.db-trend { grid-area: tl; }
+.db-legend { flex: none; display: flex; flex-wrap: wrap; gap: 2px 6px; margin: -2px 0 4px -6px; }
+.db-legend button { --c: var(--in); display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border: 0; border-radius: 6px; background: none; cursor: pointer; font: 600 clamp(.58rem, 1.08vh, .7rem)/1.3 var(--mono); color: var(--dim); }
+.db-legend button:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
+.db-legend i { width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
+.db-legend b { color: var(--text); font-variant-numeric: tabular-nums; }
+.db-tl-body { position: relative; flex: 1 1 auto; min-height: 110px; overflow: hidden; cursor: pointer; }
+.db-tl-body::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 7%; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(34, 211, 238, .08), transparent); animation: db-scan 7s linear infinite; }
+.db-tl-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.db-tl-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }
+.db-tl-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.db-tl-y { position: absolute; left: 2px; z-index: 1; padding: 1px 3px; border-radius: 3px; background: rgba(10, 19, 33, .72); font: 500 .6rem/1 var(--mono); color: var(--faint); pointer-events: none; transform: translateY(2px); }
+.db-tl-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(230, 240, 250, .45); pointer-events: none; }
+.db-tl-tip { position: absolute; top: 4px; z-index: 3; min-width: 150px; padding: 6px 8px; border-radius: 8px; background: rgba(6, 12, 22, .95); border: 1px solid var(--line-2); font: 500 .7rem/1.45 var(--mono); color: var(--dim); pointer-events: none; box-shadow: 0 10px 30px -10px #000; }
+.db-tl-tip b { color: var(--text); }
+.db-tl-x { flex: none; display: flex; justify-content: space-between; margin-top: 4px; font: 500 .62rem/1.2 var(--mono); color: var(--faint); }
+.tl-live { position: absolute; z-index: 2; width: 7px; height: 7px; margin: -3.5px 0 0 -7px; border-radius: 50%; background: var(--in); pointer-events: none; }
+.tl-live::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--in); animation: db-ping 1.8s ease-out infinite; }
+.tl-mark { position: absolute; top: 0; bottom: 0; z-index: 2; width: 0; padding: 0; border: 0; border-left: 1px dashed rgba(167, 139, 250, .55); background: none; cursor: pointer; }
+.tl-mark span { position: absolute; top: 2px; left: 4px; padding: 1px 5px; border-radius: 4px; white-space: nowrap; font: 600 .58rem/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--vi); background: rgba(10, 19, 33, .9); box-shadow: inset 0 0 0 1px rgba(167, 139, 250, .35); }
+.tl-mark:hover span { color: var(--text); }
+.tl-mark.is-left span { left: auto; right: 4px; }
+.db-livetag { display: inline-flex; align-items: center; gap: 6px; }
+.db-livetag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--in); }
+
+/* ── watch list (rotates) ─────────────────────────────────────────────── */
+.wl-panel { grid-area: wl; }
+.wl-tabs { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: clamp(4px, .7vh, 8px); }
+.wl-tab { --c: var(--none); position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; padding: clamp(4px, .6vh, 7px) 8px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .02); color: var(--dim); font: 600 clamp(.54rem, 1.02vh, .66rem)/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; overflow: hidden; white-space: nowrap; transition: color .25s ease, border-color .25s ease, background-color .25s ease; }
+.wl-tab > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wl-tab i { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+.wl-tab.s-none i { background: var(--hatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--none) 60%, transparent); }
+.wl-tab b { margin-left: auto; font: 700 clamp(.78rem, 1.6vh, 1rem)/1 var(--hud); letter-spacing: 0; color: var(--c); font-variant-numeric: tabular-nums; }
+.wl-tab:hover { color: var(--text); }
+.wl-tab.active { color: var(--text); border-color: color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 9%, transparent); }
+.wl-prog { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; transform: scaleX(0); transform-origin: left; background: var(--c); opacity: .75; pointer-events: none; }
+.wl-tab.active.is-run .wl-prog { animation: db-fill var(--rot, 15s) linear both; }
+.wl-list { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1px; }
+.wl-list > [hidden] { display: none; }
+.wl-row { --c: var(--none); flex: none; position: relative; display: grid; grid-template-columns: 5.4em minmax(0, 1fr) minmax(0, .7fr) auto; align-items: center; column-gap: 10px; padding: clamp(3px, .55vh, 6px) 6px clamp(3px, .55vh, 6px) 10px; border-radius: 7px; cursor: pointer; transition: background-color .3s ease; }
+.wl-row::before { content: ''; position: absolute; left: 0; top: 5px; bottom: 5px; width: 2px; border-radius: 2px; background: var(--c); opacity: .8; }
+.wl-row:hover { background: rgba(255, 255, 255, .04); }
+.wl-t { min-width: 0; font-size: clamp(.64rem, 1.22vh, .8rem); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wl-t small { margin-right: 7px; font: 500 .86em var(--mono); color: var(--faint); }
+.wl-m { min-width: 0; font: 500 clamp(.56rem, 1.02vh, .68rem)/1.3 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wl-v { font: 700 clamp(.72rem, 1.5vh, .95rem)/1 var(--hud); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wl-v small { margin-left: 4px; font: 500 .7em var(--mono); color: var(--faint); }
+.wl-foot { flex: none; margin-top: 4px; padding: 5px 10px; border-radius: 7px; font: 500 clamp(.56rem, 1.02vh, .68rem)/1.3 var(--mono); color: var(--faint); }
+.wl-foot:hover { color: var(--text); background: rgba(255, 255, 255, .04); }
+.wl-list.is-rot .wl-row { animation: db-in .5s ease-out both; animation-delay: calc(var(--i, 0) * 45ms); }
+.db-pill { --c: var(--in); flex: none; display: inline-grid; place-items: center; min-width: 26px; padding: 2px 5px; border-radius: 5px; font: 700 .6rem/1.1 var(--mono); letter-spacing: .04em; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); white-space: nowrap; }
+.db-pill.s-none { color: #b6c3d3; }
+
+/* ── rankings ─────────────────────────────────────────────────────────── */
+.db-r1 { grid-area: r1; } .db-r2 { grid-area: r2; } .db-r3 { grid-area: r3; }
+.db-rank > [hidden] { display: none; }
+.db-rank { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.db-rk { --c: var(--in); --w: 0; flex: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(40px, .62fr) 52px; align-items: center; column-gap: 8px; padding: clamp(2px, .45vh, 5px) 4px; border-radius: 7px; cursor: pointer; transition: background-color .3s ease; }
+.db-rk:hover { background: rgba(255, 255, 255, .04); }
+.db-rk-i { font: 600 .62rem/1 var(--mono); color: var(--faint); text-align: right; }
+.db-rk-name { min-width: 0; font-size: clamp(.62rem, 1.18vh, .78rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-rk-name small { margin-left: 6px; font: 500 .82em var(--mono); color: var(--faint); }
+.db-rk-name small.is-warn { color: var(--warn); }
+.db-rk-bar { position: relative; height: clamp(6px, 1vh, 9px); border-radius: 5px; background: rgba(255, 255, 255, .05); overflow: hidden; }
+.db-rk-bar i { position: absolute; inset: 0; border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, transparent), color-mix(in srgb, var(--c) 85%, transparent)); transform: scaleX(var(--w)); transform-origin: left; transition: transform 1s var(--ease-out); }
+.db-rk-v { font: 700 clamp(.72rem, 1.6vh, 1rem)/1 var(--hud); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.db-none { color: var(--dim); font-size: .8rem; padding: 6px 2px; list-style: none; }
+
+/* ── entering (first view of a window only) ───────────────────────────── */
+.db-board.is-enter .db-hero, .db-board.is-enter .db-panel { animation: db-rise .75s var(--ease-out) both; }
+.db-board.is-enter .db-panel { animation-delay: .2s; }
+.db-board.is-enter .db-tile { animation: db-rise .7s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.db-board.is-enter .ln-bar { animation: db-fill 1s var(--ease-out) both; animation-delay: calc(.35s + var(--i, 0) * 45ms); }
+.db-board.is-enter .db-tl-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: db-draw 1.6s cubic-bezier(.4, 0, .2, 1) .5s both; }
+.db-board.is-enter .db-tl-area, .db-board.is-enter .tl-mark, .db-board.is-enter .tl-live { animation: db-fade 1.2s ease 1.2s both; }
+.db-board.is-enter .wl-row, .db-board.is-enter .db-rk { animation: db-in .5s ease-out both; animation-delay: calc(.35s + var(--i, 0) * 45ms); }
+
+@keyframes db-rise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes db-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+@keyframes db-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes db-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes db-draw { to { stroke-dashoffset: 0; } }
+@keyframes db-spin { to { transform: rotate(360deg); } }
+@keyframes db-ping { 0% { transform: scale(1); opacity: .85; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+@keyframes db-sheen { 0% { transform: translateX(-130%) skewX(-14deg); } 30%, 100% { transform: translateX(420%) skewX(-14deg); } }
+@keyframes db-scan { from { transform: translateX(-100%); } to { transform: translateX(1430%); } }
+@keyframes db-flash { from { background: color-mix(in srgb, var(--c) 24%, transparent); box-shadow: inset 0 0 0 1px var(--c); } to { background: transparent; box-shadow: inset 0 0 0 1px transparent; } }
+@keyframes db-aurora { from { transform: translate(-4%, -3%) scale(1); } to { transform: translate(4%, 3%) scale(1.08); } }
+
+/* ── detail window ────────────────────────────────────────────────────── */
+.dt-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(2, 6, 12, .62); }
+.dt { position: fixed; z-index: 41; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(980px, calc(100vw - 32px)); height: min(84vh, 760px); display: flex; flex-direction: column; border-radius: 16px; background: #0a1322; border: 1px solid var(--line-2); box-shadow: 0 40px 90px -30px #000; overflow: hidden; animation: db-pop .22s var(--ease-out); }
+@keyframes db-pop { from { opacity: 0; transform: translate(-50%, -48%) scale(.985); } }
+.dt[hidden], .dt-scrim[hidden] { display: none; }
+.dt-head { position: relative; flex: none; padding: 14px 52px 10px 18px; border-bottom: 1px solid var(--line); }
+.dt-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; font: 600 .66rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.dt-crumbs button { background: none; border: 0; padding: 2px 4px; border-radius: 4px; color: var(--dim); cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.dt-crumbs button:hover { color: var(--text); }
+.dt-crumbs [aria-current] { color: var(--text); padding: 2px 4px; }
+.dt h2 { margin: 0; font: 700 1.15rem/1.25 var(--ui); }
+.dt-kicker { margin: 3px 0 0; color: var(--dim); font-size: .8rem; }
+.dt-x { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--dim); cursor: pointer; font-size: 1.1rem; line-height: 1; }
+.dt-x:hover { color: var(--text); border-color: var(--line-2); }
+.dt-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+.dt-q { flex: 1 1 320px; min-width: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .03); color: var(--text); font: 500 .86rem/1.2 var(--mono); }
+.dt-q::placeholder { color: var(--faint); }
+.dt-count { font: 600 .74rem/1.2 var(--mono); color: var(--dim); white-space: nowrap; }
+.dt-count b { color: var(--text); font-family: var(--hud); font-size: 1.1rem; }
+.dt-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 10px 14px; }
+.dt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dt-row { --c: var(--in); display: grid; grid-template-columns: 5.6em minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.dt-row:hover { background: rgba(255, 255, 255, .04); }
+.dt-row-t { font-weight: 600; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-row-m { font: 500 .72rem/1.4 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-row-r { font: 500 .72rem/1.3 var(--mono); color: var(--dim); text-align: right; white-space: nowrap; }
+.dt-row-r b { color: var(--text); font-weight: 600; }
+.dt-grow { --c: var(--in); --w: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(80px, .6fr) 72px; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.dt-grow:hover { background: rgba(255, 255, 255, .04); }
+.dt-mark { background: rgba(34, 211, 238, .22); color: var(--text); border-radius: 3px; padding: 0 1px; }
+.dt-more { display: block; margin: 10px auto 0; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: none; color: var(--dim); cursor: pointer; font: 600 .7rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dt-more:hover { color: var(--text); }
+.dt-empty { padding: 26px 10px; text-align: center; color: var(--dim); }
+.dt-rec { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; padding: 10px 8px; font-size: .86rem; }
+.dt-rec dt { color: var(--dim); font: 600 .7rem/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dt-rec dd { margin: 0; }
+.dt-rec dd small { color: var(--dim); font: 500 .78rem var(--mono); }
+.dt-rel { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+.dt-rel button { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .02); color: var(--text); cursor: pointer; font: 500 .74rem/1 var(--mono); }
+.dt-rel button:hover { border-color: rgba(34, 211, 238, .5); }
+.dt-help { padding: 0 18px 8px; font: 500 .66rem/1.5 var(--mono); color: var(--faint); }
+.dt-help code { color: var(--dim); }
+
+/* ── one screen on a wide landscape display ───────────────────────────── */
+@media (min-width: 1100px) and (min-height: 600px) and (orientation: landscape) {
+  body { height: 100vh; height: 100dvh; overflow: hidden; }
+  .db-app { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  .db-board { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr) minmax(0, 1.12fr) minmax(0, .98fr); }
+  .db-tl-body { min-height: 0; }
+}
+@media (max-width: 1100px) {
+  .db-board { grid-template-areas: 'gg gg gg gg gg gg gg gg gg gg gg gg' 'ln ln ln ln ln ln ln ln ln ln ln ln' 'tl tl tl tl tl tl wl wl wl wl wl wl' 'r1 r1 r1 r1 r1 r1 r1 r1 r1 r1 r1 r1' 'r2 r2 r2 r2 r2 r2 r3 r3 r3 r3 r3 r3'; }
+  .db-gauges { grid-template-columns: 1fr; }
+  .ln-list { grid-auto-rows: 30px; }
+  .db-tl-body { min-height: 200px; }
+  .wl-list { min-height: 230px; }
+}
+@media (max-width: 700px) {
+  .db-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'gg' 'ln' 'tl' 'wl' 'r1' 'r2' 'r3'; }
+  .db-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .db-hero-line { flex-wrap: wrap; }
+  .ln-head, .ln { grid-template-columns: minmax(0, 1fr) auto 3.1em; grid-template-areas: 'name cnt pct' 'bar bar bar'; row-gap: 4px; padding: 4px 6px; }
+  .ln-head { grid-template-areas: 'name name pct' 'bar bar bar'; }
+  .ln-head .ln-h-cnt { display: none; }
+  .ln-list { grid-auto-rows: auto; row-gap: 3px; }
+  .ln-cap { white-space: normal; flex-wrap: wrap; }
+  .wl-row { grid-template-columns: 5.2em minmax(0, 1fr) auto; }
+  .wl-tab { gap: 4px; padding: 5px 6px; letter-spacing: .02em; }
+  .wl-tab i { display: none; }
+  .wl-m { display: none; }
+  .db-tl-body { min-height: 170px; }
+  .db-stamp { margin-left: 0; }
+  .dt { width: 100vw; height: 100dvh; border-radius: 0; }
+  .dt-grow { grid-template-columns: 24px minmax(0, 1fr) 64px; }
+  .dt-grow .db-rk-bar { display: none; }
+  .dt-row { grid-template-columns: 5.2em minmax(0, 1fr); }
+  .dt-row-r { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .db-sheen, .db-tl-body::after, .wl-prog { display: none; }
+  .db-refresh i { transform: scaleX(1); opacity: .35; }
+}
+</style>
+</head>
+<body>
+<div class="db-app">
+  <header class="db-head">
+    <h1><span class="db-zone" aria-hidden="true"></span>Detection coverage</h1>
+    <span class="db-src">Halcyon Labs · SIEM rules mapped to MITRE ATT&amp;CK Enterprise</span>
+    <span class="db-demo" title="Halcyon Labs is invented. Every number on this board is generated in the page from a fixed seed.">Demo data</span>
+    <div class="db-range"><span class="db-range-k" id="rangeK">Proof window</span><div class="db-chips" role="group" aria-labelledby="rangeK" id="ranges"></div></div>
+    <span class="db-stamp" id="stamp" aria-live="off"></span>
+    <div class="db-refresh" id="refresh" aria-hidden="true"><i></i></div>
+  </header>
+  <main class="db-board" id="board" aria-label="Detection coverage board"></main>
+</div>
+
+<div class="dt-scrim" id="dtScrim" hidden></div>
+<section class="dt" id="dt" role="dialog" aria-modal="true" aria-labelledby="dtTitle" hidden>
+  <header class="dt-head">
+    <nav class="dt-crumbs" id="dtCrumbs" aria-label="Detail trail"></nav>
+    <h2 id="dtTitle"></h2>
+    <p class="dt-kicker" id="dtKicker"></p>
+    <button class="dt-x" id="dtClose" type="button" aria-label="Close details" title="Close (Esc)">&times;</button>
+  </header>
+  <div class="dt-tools">
+    <input class="dt-q" id="dtQ" type="search" autocomplete="off" spellcheck="false" aria-label="Search these details">
+    <span class="dt-count" id="dtCount" aria-live="polite"></span>
+  </div>
+  <div class="dt-help" id="dtHelp"></div>
+  <div class="dt-body" id="dtBody"></div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── settings ─────────────────────────────────────────────────────────── */
+  var POLL_MS = 20000;      // refresh; the header line runs for exactly this long
+  var SPOT_MS = 3400;       // spotlight step over the tactics with the biggest gaps
+  var ROTATE_MS = 15000;    // watch list: blind spots → silent sources → noisy rules
+  var ENTER_MS = 2600;      // entrance choreography; never replayed on refresh
+  var PAGE = 60;            // detail rows per page
+  var DAY = 86400e3, DAYS = 180;   // demo history: 180 rolling 24 h buckets
+  var TUNE_AGO = 38;        // demo: the tuning sprint happened this many days ago
+  var TARGET = 0.65;        // coverage target shown on the ring and on every lane
+  var NOISY_FP = 0.6, NOISY_MIN = 25, SILENT_SRC_H = 6;
+  var RANGES = [['30d', '30\u00a0d', 30], ['90d', '90\u00a0d', 90], ['180d', '180\u00a0d', 180]];   // no-break space: '90 d' never splits
+  var STATUSES = ['proven', 'silent', 'none'];
+  var SLABEL = { proven: 'Proven', silent: 'Silent', none: 'No rule' };
+  var SCOLOR = { proven: 'var(--ok)', silent: 'var(--warn)', none: 'var(--none)' };
+  var RCOLOR = { fired: 'var(--ok)', silent: 'var(--warn)', noisy: 'var(--vi)', off: 'var(--off)' };
+  var RLABEL = { fired: 'FIRED', silent: 'SILENT', noisy: 'NOISY', off: 'OFF' };
+  var REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function still() { return Boolean(REDUCED && REDUCED.matches); }
+
+  /* ── reference data: the 14 ATT&CK Enterprise tactics in kill-chain order ─ */
+  var TACTICS = [['TA0043', 'Reconnaissance'], ['TA0042', 'Resource Development'], ['TA0001', 'Initial Access'], ['TA0002', 'Execution'],
+    ['TA0003', 'Persistence'], ['TA0004', 'Privilege Escalation'], ['TA0005', 'Defense Evasion'], ['TA0006', 'Credential Access'],
+    ['TA0007', 'Discovery'], ['TA0008', 'Lateral Movement'], ['TA0009', 'Collection'], ['TA0011', 'Command and Control'],
+    ['TA0010', 'Exfiltration'], ['TA0040', 'Impact']];
+
+  /* log sources: key, name, kind, collector, collector IP, events per day, hours since the last event */
+  var SOURCE_ROWS = [
+    ['edr', 'EDR process events', 'endpoint', 'col-eu-01', '10.40.1.11', 318e6, 0], ['sys', 'Sysmon', 'endpoint', 'col-eu-01', '10.40.1.11', 96e6, 0],
+    ['win', 'Windows Security log', 'endpoint', 'col-eu-02', '10.40.1.12', 61e6, 0], ['ps', 'PowerShell script block', 'endpoint', 'col-eu-02', '10.40.1.12', 4.2e6, 0],
+    ['aud', 'Linux auditd', 'endpoint', 'col-us-01', '10.40.2.11', 54e6, 0], ['mac', 'macOS endpoint security', 'endpoint', 'col-us-01', '10.40.2.11', 21e6, 76],
+    ['dc', 'Domain controllers (Kerberos)', 'identity', 'col-eu-02', '10.40.1.12', 12.4e6, 0], ['idp', 'Identity provider sign-ins', 'identity', 'col-cloud-01', '10.40.8.20', 1.9e6, 0],
+    ['ct', 'AWS CloudTrail', 'cloud', 'col-cloud-01', '10.40.8.20', 17.6e6, 0], ['az', 'Azure activity log', 'cloud', 'col-cloud-01', '10.40.8.20', 6.3e6, 0],
+    ['k8s', 'Kubernetes audit', 'cloud', 'col-cloud-02', '10.40.8.21', 24.8e6, 0], ['ctr', 'Container runtime events', 'cloud', 'col-cloud-02', '10.40.8.21', 8.1e6, 0],
+    ['mail', 'Email gateway', 'email', 'col-cloud-01', '10.40.8.20', 0.92e6, 0], ['off', 'Office suite audit', 'saas', 'col-cloud-01', '10.40.8.20', 3.4e6, 0],
+    ['git', 'Git hosting audit', 'saas', 'col-cloud-02', '10.40.8.21', 0.21e6, 0], ['waf', 'Web application firewall', 'network', 'col-net-01', '10.40.4.15', 9.6e6, 0],
+    ['fw', 'Perimeter firewall', 'network', 'col-net-01', '10.40.4.15', 142e6, 0], ['dns', 'DNS resolver logs', 'network', 'col-net-01', '10.40.4.15', 208e6, 0],
+    ['px', 'Web proxy', 'network', 'col-net-02', '10.40.4.16', 77e6, 0], ['zk', 'Zeek network sensor', 'network', 'col-net-02', '10.40.4.16', 118e6, 0],
+    ['vpn', 'VPN gateway', 'network', 'col-net-01', '10.40.4.15', 0.34e6, 7], ['db', 'Database audit', 'data', 'col-eu-02', '10.40.1.12', 5.7e6, 27],
+    ['dlp', 'DLP events', 'data', 'col-eu-01', '10.40.1.11', 0.48e6, 0]];
+  var OWNER = { endpoint: 'endpoint-de', identity: 'identity-de', cloud: 'cloud-de', network: 'network-de', email: 'saas-de', saas: 'saas-de', data: 'saas-de' };
+  var DEF_SRC = ['waf fw zk', 'dns mail', 'mail waf vpn idp edr', 'edr sys ps aud k8s', 'edr sys win aud idp ct', 'edr win sys aud', 'edr sys win ps ct',
+    'edr dc idp win', 'edr sys dc ct zk', 'win zk edr dc', 'off edr dlp db ct', 'dns px zk fw edr', 'px dlp fw zk ct', 'edr ct win db'];
+
+  /* ATT&CK Enterprise techniques (202).  id | name | tactic indexes | log sources | demo plan (p proven, s silent, n no rule) | demo "groups using it" | rule names */
+  var TECH_TXT = [
+    'T1595|Active Scanning|0|waf fw|p||Vulnerability scanner sweep on edge;Burst of 404s from one source',
+    'T1592|Gather Victim Host Information|0||n|14|', 'T1589|Gather Victim Identity Information|0|idp|s||User enumeration on sign-in page',
+    'T1590|Gather Victim Network Information|0||n|9|', 'T1591|Gather Victim Org Information|0||n|8|',
+    'T1598|Phishing for Information|0|mail|p||Credential-harvest link in reported mail', 'T1597|Search Closed Sources|0||n|2|',
+    'T1596|Search Open Technical Databases|0||n|6|', 'T1593|Search Open Websites/Domains|0||n|10|',
+    'T1594|Search Victim-Owned Websites|0|waf|s||Scripted crawl of staff pages',
+    'T1650|Acquire Access|1||n|3|', 'T1583|Acquire Infrastructure|1|dns|s|41|Look-alike domain resolved internally', 'T1586|Compromise Accounts|1||n|19|',
+    'T1584|Compromise Infrastructure|1||n|23|', 'T1587|Develop Capabilities|1||n|18|', 'T1585|Establish Accounts|1||n|26|',
+    'T1588|Obtain Capabilities|1||n|34|', 'T1608|Stage Capabilities|1||n|22|',
+    'T1659|Content Injection|2 11||n|6|', 'T1189|Drive-by Compromise|2|px|p||Exploit-kit landing page visited',
+    'T1190|Exploit Public-Facing Application|2|waf|p||SQL injection passed the WAF;Path traversal on public app;Web shell request pattern;Edge appliance exploit attempt',
+    'T1133|External Remote Services|2 4|vpn|p||VPN login from new country;VPN session from anonymising network', 'T1200|Hardware Additions|2||n|4|',
+    'T1566|Phishing|2|mail|p|104|Macro attachment from first-seen sender;Link to newly registered domain clicked;HTML smuggling attachment;QR-code phishing pattern',
+    'T1091|Replication Through Removable Media|2 9|edr|s||Autorun execution from USB', 'T1195|Supply Chain Compromise|2||n|27|',
+    'T1199|Trusted Relationship|2|vpn idp|p||Partner account active off-hours',
+    'T1078|Valid Accounts|2 4 5 6|idp ct|p|86|Impossible-travel sign-in;Sign-in from anonymising proxy;Dormant account sign-in;Service account interactive logon;Cloud root user console login',
+    'T1651|Cloud Administration Command|3|ct az|p||Run-command on many instances',
+    'T1059|Command and Scripting Interpreter|3|edr ps aud|p|128|PowerShell encoded command line;PowerShell download cradle;Office app spawns cmd.exe;Reverse shell one-liner;Python one-liner from web user;WScript running from temp;Script block with obfuscation markers',
+    'T1609|Container Administration Command|3|k8s|p||kubectl exec into production pod', 'T1610|Deploy Container|3 6|k8s ctr|s||Container deployed with hostPID',
+    'T1203|Exploitation for Client Execution|3|edr|p||Office app spawns script host', 'T1559|Inter-Process Communication|3||n|23|', 'T1106|Native API|3||n|47|',
+    'T1053|Scheduled Task/Job|3 4 5|edr win aud|p||Scheduled task created by script host;Cron job added by web user;Remote scheduled task creation',
+    'T1648|Serverless Execution|3|ct|s||Function created by unusual principal', 'T1129|Shared Modules|3||n|19|',
+    'T1072|Software Deployment Tools|3 9|edr|s||Deployment job outside change window', 'T1569|System Services|3|win edr|p||Remote service execution via sc.exe',
+    'T1204|User Execution|3|edr|p|99|Macro document spawned child process;ISO-mounted shortcut execution',
+    'T1047|Windows Management Instrumentation|3|edr win|p||WMI process create on remote host;WMIC shadow copy delete',
+    'T1098|Account Manipulation|4 5|idp ct off|p||Admin role added to user;Access key created for privileged IAM user;Mailbox delegation added',
+    'T1197|BITS Jobs|4 6|edr|s||BITS job with notify command', 'T1547|Boot or Logon Autostart Execution|4 5|edr sys|p|71|Run key to user-writable path;Startup folder shortcut created',
+    'T1037|Boot or Logon Initialization Scripts|4 5|win|s||Logon script set on user', 'T1176|Browser Extensions|4|edr|p||Extension installed outside policy',
+    'T1554|Compromise Host Software Binary|4||n|11|', 'T1136|Create Account|4|win idp ct|p||Local admin account created;Cloud user created outside IaC',
+    'T1543|Create or Modify System Process|4 5|edr aud|p||New service binary in temp;systemd unit created by non-root',
+    'T1546|Event Triggered Execution|4 5|edr sys|p||WMI event subscription created;Accessibility binary replaced',
+    'T1574|Hijack Execution Flow|4 5 6|edr|s||DLL search-order hijack in program folder', 'T1525|Implant Internal Image|4||n|3|',
+    'T1556|Modify Authentication Process|4 6 7|idp|p||MFA method added after risky sign-in', 'T1137|Office Application Startup|4|edr|s||Office add-in loaded from user path',
+    'T1653|Power Settings|4||n|2|', 'T1542|Pre-OS Boot|4 6||n|12|', 'T1505|Server Software Component|4|edr waf|p||Web shell written to web root;IIS module installed',
+    'T1205|Traffic Signaling|4 6 11||n|10|',
+    'T1548|Abuse Elevation Control Mechanism|5 6|edr aud|p||UAC bypass via fodhelper;sudo to root by service account',
+    'T1134|Access Token Manipulation|5 6|edr|p||Token impersonation by non-admin', 'T1484|Domain or Tenant Policy Modification|5 6|win az|p||Group policy changed outside change window',
+    'T1611|Escape to Host|5|ctr|s||Privileged container mounts host root', 'T1068|Exploitation for Privilege Escalation|5|edr|p||Kernel exploit behaviour',
+    'T1055|Process Injection|5 6|edr|p|63|Remote thread into LSASS;Process hollowing behaviour;Injection into browser process',
+    'T1612|Build Image on Host|6||n|3|', 'T1622|Debugger Evasion|6 8||n|9|', 'T1140|Deobfuscate/Decode Files or Information|6|edr|p|62|certutil decode of downloaded file',
+    'T1006|Direct Volume Access|6||n|4|', 'T1480|Execution Guardrails|6||n|24|', 'T1211|Exploitation for Defense Evasion|6||n|6|',
+    'T1222|File and Directory Permissions Modification|6|edr aud|p||Everyone granted write on system folder',
+    'T1564|Hide Artifacts|6|edr|p||Execution from alternate data stream;Hidden user account created',
+    'T1562|Impair Defenses|6|edr win ct|p||Real-time protection disabled;EDR sensor service stopped;Audit policy cleared;Cloud audit trail stopped',
+    'T1656|Impersonation|6||n|5|', 'T1070|Indicator Removal|6|win aud|p|61|Security event log cleared;Shell history cleared;Timestomp on system binary',
+    'T1202|Indirect Command Execution|6|edr|s||forfiles indirect execution',
+    'T1036|Masquerading|6|edr sys|p|93|System binary running from wrong path;Double-extension file executed;Renamed remote admin tool',
+    'T1578|Modify Cloud Compute Infrastructure|6|ct az|p||Snapshot created and shared', 'T1112|Modify Registry|6|sys|p|46|LSA protection disabled in registry',
+    'T1601|Modify System Image|6||n|3|', 'T1599|Network Boundary Bridging|6||n|2|',
+    'T1027|Obfuscated Files or Information|6|ps edr|p|131|Base64 blob in command line;Packed binary in user profile',
+    'T1647|Plist File Modification|6|mac|s||LaunchAgent plist edited by script', 'T1620|Reflective Code Loading|6|edr|s||In-memory .NET assembly load',
+    'T1207|Rogue Domain Controller|6|dc|s||Replication from non-DC host', 'T1014|Rootkit|6||n|21|',
+    'T1553|Subvert Trust Controls|6|edr mac|p||Root certificate installed;Quarantine attribute removed',
+    'T1218|System Binary Proxy Execution|6|edr sys|p|58|Rundll32 with network connection;Mshta runs remote HTA;Regsvr32 scriptlet',
+    'T1216|System Script Proxy Execution|6||n|7|', 'T1221|Template Injection|6|edr|s||Remote template fetched by Word',
+    'T1127|Trusted Developer Utilities Proxy Execution|6|edr|p||MSBuild inline task', 'T1535|Unused/Unsupported Cloud Regions|6|ct|p||Instance launched in unused region',
+    'T1550|Use Alternate Authentication Material|6 9|win dc|p||Pass-the-hash logon pattern;Ticket reuse from unusual host',
+    'T1497|Virtualization/Sandbox Evasion|6 8||n|52|', 'T1600|Weaken Encryption|6||n|2|', 'T1220|XSL Script Processing|6|edr|s||WMIC with remote XSL',
+    'T1557|Adversary-in-the-Middle|7 10|zk|p||LLMNR poisoning reply;ARP spoofing on user VLAN',
+    'T1110|Brute Force|7|idp win vpn|p||Password spray on identity provider;Brute force on VPN gateway;Repeated logon failures on server',
+    'T1555|Credentials from Password Stores|7|edr mac|p||Browser credential store read by non-browser;Keychain dump',
+    'T1212|Exploitation for Credential Access|7||n|11|', 'T1187|Forced Authentication|7|fw|p||Outbound SMB to internet',
+    'T1606|Forge Web Credentials|7|idp|s||Forged SAML token anomaly', 'T1056|Input Capture|7 10|edr|s||Keylogger API pattern',
+    'T1111|Multi-Factor Authentication Interception|7||n|9|', 'T1621|Multi-Factor Authentication Request Generation|7|idp|p||MFA push fatigue (5+ denies)',
+    'T1040|Network Sniffing|7 8|edr|s||Interface set to promiscuous mode',
+    'T1003|OS Credential Dumping|7|edr dc win|p|74|LSASS memory access by non-system process;comsvcs.dll MiniDump;NTDS.dit copy;DCSync from non-DC host;SAM hive export',
+    'T1528|Steal Application Access Token|7|idp|p||OAuth app consent with high privileges',
+    'T1649|Steal or Forge Authentication Certificates|7|dc|s||Certificate request with admin SAN',
+    'T1558|Steal or Forge Kerberos Tickets|7|dc|p||Kerberoasting RC4 ticket requests;AS-REP roasting;TGT with abnormal lifetime',
+    'T1539|Steal Web Session Cookie|7|idp|p||Session cookie reuse from new device',
+    'T1552|Unsecured Credentials|7|edr ct|p||Password search in files;Instance metadata credential access',
+    'T1087|Account Discovery|8|edr dc ct|p||Domain user enumeration;LDAP query for all users;IAM user listing by unusual principal',
+    'T1010|Application Window Discovery|8||n|8|', 'T1217|Browser Information Discovery|8||n|14|',
+    'T1580|Cloud Infrastructure Discovery|8|ct|p||Describe-call burst', 'T1538|Cloud Service Dashboard|8|ct az|s||Console browsing by API-only role',
+    'T1526|Cloud Service Discovery|8|ct az|p||Service enumeration by new principal', 'T1619|Cloud Storage Object Discovery|8|ct|p||Bucket listing burst',
+    'T1613|Container and Resource Discovery|8|k8s|p||Secrets listed by non-admin', 'T1652|Device Driver Discovery|8||n|3|',
+    'T1482|Domain Trust Discovery|8|edr|p||Domain trust query', 'T1083|File and Directory Discovery|8|edr|p|79|Recursive directory listing burst',
+    'T1615|Group Policy Discovery|8|edr|s||Group policy enumeration from workstation', 'T1654|Log Enumeration|8|win|s||Security log queried by non-admin',
+    'T1046|Network Service Discovery|8|zk edr|p||Internal port scan;Scanner signature on user subnet',
+    'T1135|Network Share Discovery|8|edr zk|p||Share enumeration burst', 'T1201|Password Policy Discovery|8|edr|s||Password policy query from workstation',
+    'T1120|Peripheral Device Discovery|8||n|16|', 'T1069|Permission Groups Discovery|8|edr dc|p||Domain Admins group query;Group enumeration tool',
+    'T1057|Process Discovery|8|edr|p|44|Process listing from Office child', 'T1012|Query Registry|8|sys|s||Registry query for security products',
+    'T1018|Remote System Discovery|8|edr zk|p||Ping sweep from workstation;Domain controller list query',
+    'T1518|Software Discovery|8|edr|p||Security software discovery',
+    'T1082|System Information Discovery|8|edr aud|p|84|systeminfo from script host;Host recon burst on server',
+    'T1614|System Location Discovery|8||n|13|', 'T1016|System Network Configuration Discovery|8|edr|p||ipconfig from Office child',
+    'T1049|System Network Connections Discovery|8|edr|p||netstat from script host', 'T1033|System Owner/User Discovery|8|edr aud|p||whoami from web server process',
+    'T1007|System Service Discovery|8|edr|p||Service query burst from workstation', 'T1124|System Time Discovery|8||n|21|',
+    'T1210|Exploitation of Remote Services|9|zk|p||SMB exploit signature', 'T1534|Internal Spearphishing|9|off mail|s||Internal mail with credential link',
+    'T1570|Lateral Tool Transfer|9|win zk|p||Tool copied to admin share', 'T1563|Remote Service Session Hijacking|9|win|s||RDP session hijack via tscon',
+    'T1021|Remote Services|9|win zk edr|p||RDP from workstation to server tier;Service install over SMB;WinRM from non-admin host;SSH from user subnet to production',
+    'T1080|Taint Shared Content|9|edr|s||Executable written to shared folder',
+    'T1560|Archive Collected Data|10|edr|p||Password-protected archive of many files', 'T1123|Audio Capture|10||n|8|',
+    'T1119|Automated Collection|10|edr|s||Scripted copy of document folders', 'T1185|Browser Session Hijacking|10|edr|s||Browser debugging port opened',
+    'T1115|Clipboard Data|10||n|26|', 'T1530|Data from Cloud Storage|10|ct|p||Bulk object download',
+    'T1602|Data from Configuration Repository|10|zk|s||SNMP config pull from user subnet',
+    'T1213|Data from Information Repositories|10|off git|p||Bulk document library download;Repository cloned by unusual user',
+    'T1005|Data from Local System|10|edr|s||Mass file read by script host', 'T1039|Data from Network Shared Drive|10|edr zk|p||Bulk read from file share',
+    'T1025|Data from Removable Media|10||n|7|', 'T1074|Data Staged|10|edr|p||Large staging folder in temp',
+    'T1114|Email Collection|10|off|p||Inbox rule forwards externally;Mailbox search by admin', 'T1113|Screen Capture|10|edr|s||Screen capture by background process',
+    'T1125|Video Capture|10||n|9|',
+    'T1071|Application Layer Protocol|11|px dns zk|p|96|Beaconing to rare domain;DNS TXT query burst;HTTP to raw IP with odd user agent',
+    'T1092|Communication Through Removable Media|11||n|4|', 'T1132|Data Encoding|11|px|s||Base64 in HTTP query strings', 'T1001|Data Obfuscation|11||n|17|',
+    'T1568|Dynamic Resolution|11|dns|p||DGA-like domain lookups', 'T1573|Encrypted Channel|11|zk|p||Self-signed TLS to rare host',
+    'T1008|Fallback Channels|11||n|18|', 'T1665|Hide Infrastructure|11||n|3|',
+    'T1105|Ingress Tool Transfer|11|edr px|p|112|certutil download;curl to temp then chmod +x;BITS transfer from rare domain',
+    'T1104|Multi-Stage Channels|11||n|11|', 'T1095|Non-Application Layer Protocol|11|zk fw|s||ICMP payload volume anomaly',
+    'T1571|Non-Standard Port|11|fw zk|p||HTTP on non-standard port to internet',
+    'T1572|Protocol Tunneling|11|zk dns|p||SSH tunnel to external host;Long DNS subdomain tunnelling', 'T1090|Proxy|11|px fw|p||Connection to anonymiser network',
+    'T1219|Remote Access Software|11|edr px|p||Unapproved remote access tool', 'T1102|Web Service|11|px|s||Paste-site access from server',
+    'T1020|Automated Exfiltration|12||n|15|', 'T1030|Data Transfer Size Limits|12|zk|s||Fixed-size outbound chunks',
+    'T1048|Exfiltration Over Alternative Protocol|12|fw zk|p||Large upload over FTP;DNS exfiltration volume',
+    'T1041|Exfiltration Over C2 Channel|12|px|s||Upload volume on beaconing host', 'T1011|Exfiltration Over Other Network Medium|12||n|3|',
+    'T1052|Exfiltration Over Physical Medium|12|dlp|p||Bulk copy to USB storage',
+    'T1567|Exfiltration Over Web Service|12|px dlp|p||Upload to file-sharing site over 500 MB;rclone execution',
+    'T1029|Scheduled Transfer|12||n|6|', 'T1537|Transfer Data to Cloud Account|12|ct|p||Snapshot shared with external account',
+    'T1531|Account Access Removal|13|idp win|p||Mass password reset or disable', 'T1485|Data Destruction|13|ct edr|p||Mass delete in cloud storage',
+    'T1486|Data Encrypted for Impact|13|edr|p||Mass file rename with new extension;Ransom note written;Canary file modified',
+    'T1565|Data Manipulation|13|db|s||Bulk update outside application', 'T1491|Defacement|13|waf|s||Public page content hash changed',
+    'T1561|Disk Wipe|13|edr|p||Raw disk write by non-system process', 'T1499|Endpoint Denial of Service|13|waf|p||HTTP flood on sign-in page',
+    'T1657|Financial Theft|13||n|4|', 'T1495|Firmware Corruption|13||n|3|',
+    'T1490|Inhibit System Recovery|13|edr|p||Shadow copies deleted;Backup catalog deleted;Recovery disabled in boot config',
+    'T1498|Network Denial of Service|13|fw|p||Inbound SYN flood', 'T1496|Resource Hijacking|13|ct ctr px|p||Mining-pool connection;GPU instance burst',
+    'T1489|Service Stop|13|win edr|p||Mass service stop', 'T1529|System Shutdown/Reboot|13|win|s||Shutdown of many servers'];
+
+  /* ── demo data (replace with your SIEM / detection-as-code API) ──────── */
+  var DEMO = (function () {
+    var seed = 20261215;
+    function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+    function gauss() { return Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(2 * Math.PI * rnd()); }
+    function pois(l) { if (l <= 0) return 0; if (l > 40) return Math.max(0, Math.round(l + Math.sqrt(l) * gauss())); var L = Math.exp(-l), k = 0, p = 1; do { k += 1; p *= rnd(); } while (p > L); return k - 1; }
+    function binom(n, p) { if (n <= 0) return 0; if (n < 30) { var k = 0; for (var i = 0; i < n; i++) if (rnd() < p) k += 1; return k; } return Math.min(n, Math.max(0, Math.round(n * p + Math.sqrt(n * p * (1 - p)) * gauss()))); }
+    var APPROACH = { edr: ['suspicious process lineage', 'command-line pattern', 'rare binary on host', 'behaviour heuristic'], sys: ['Sysmon event pattern', 'image load anomaly'],
+      win: ['security event pattern', 'logon type anomaly'], ps: ['script block pattern'], aud: ['auditd syscall pattern', 'exec from writable path'], mac: ['endpoint security event'],
+      dc: ['directory event pattern', 'Kerberos anomaly'], idp: ['sign-in anomaly', 'risky user signal'], ct: ['API call anomaly', 'first-seen API for principal'], az: ['activity log anomaly'],
+      k8s: ['audit verb anomaly'], ctr: ['runtime syscall rule'], mail: ['message pattern'], off: ['audit operation anomaly'], git: ['audit event anomaly'], waf: ['request pattern'],
+      fw: ['flow anomaly', 'threshold'], dns: ['query pattern', 'rare domain'], px: ['URL category', 'rare destination'], zk: ['protocol anomaly', 'connection pattern'],
+      vpn: ['session anomaly'], db: ['query anomaly'], dlp: ['policy match'] };
+    var OFF_WHY = ['too noisy in testing', 'log source not onboarded yet', 'waiting for a rewrite', 'replaced, pending removal'];
+    var REL_BASE = [10, 12, 38, 44, 30, 24, 34, 28, 24, 22, 18, 32, 14, 14];
+    var VOLUME = [1.5, 1, 1.4, 1.2, .8, .35, 1, 1, 1.4, .8, .6, 1.1, .5, .3];   // per tactic: discovery is chatty, impact is rare
+    var NOISE = [1, 0, 1, 1, .8, 0, 1, 1, 1.2, .8, .6, 1, .3, 0];              // per tactic: how likely a rule there turns noisy
+    var proofQueue = [];
+    function generate(now) {
+      var sources = SOURCE_ROWS.map(function (s) { return { key: s[0], name: s[1], kind: s[2], collector: s[3], ip: s[4], perDay: s[5], silentH: s[6] }; });
+      var srcBy = {}; sources.forEach(function (s) { srcBy[s.key] = s; s.silent = s.silentH >= SILENT_SRC_H; s.vol = s.perDay * (1 - Math.min(168, s.silentH) / 168); s.lastEvent = now - (s.silentH ? s.silentH * 3600e3 : 1000 + rnd() * 40e3); });
+      var weekend = [];
+      for (var d = 0; d < DAYS; d++) { var wd = new Date(now - (DAYS - 1 - d) * DAY).getDay(); weekend.push(wd === 0 || wd === 6); }
+      var rules = [], idn = 1000;
+      var techs = TECH_TXT.map(function (line) {
+        var f = line.split('|');
+        return { id: f[0], name: f[1], tactics: f[2].split(' ').map(Number), srcKeys: f[3] ? f[3].split(' ') : [], plan: f[4], rel: f[5] ? Number(f[5]) : 0, names: f[6] ? f[6].split(';') : [], rules: [] };
+      });
+      techs.forEach(function (t) {
+        if (!t.rel) t.rel = Math.max(1, Math.round(REL_BASE[t.tactics[0]] * (0.3 + rnd() * 1.4)));
+        var keys = t.srcKeys.length ? t.srcKeys : DEF_SRC[t.tactics[0]].split(' ');
+        var pf = [], i, k;
+        if (t.plan === 'p') {
+          k = Math.max(1, t.names.length) + Math.floor(Math.pow(rnd(), 2.2) * 4);
+          pf.push(rnd() < .82 ? 'steady' : 'rare');
+          for (i = 1; i < k; i++) { var r = rnd(); pf.push(r < .5 ? 'steady' : r < .64 ? 'rare' : r < .95 ? 'never' : 'off'); }
+        } else if (t.plan === 's') {
+          k = Math.max(1, t.names.length) + (rnd() < .3 ? 1 : 0);
+          for (i = 0; i < k; i++) pf.push(rnd() < .3 ? 'old' : 'never');
+        } else if (rnd() < .3) pf.push('off');
+        var used = {};
+        pf.forEach(function (p, j) {
+          var src = srcBy[j === 0 ? keys[0] : keys[Math.floor(rnd() * keys.length)]];
+          var name = t.names[j];
+          if (!name) { var ap = APPROACH[src.key]; name = t.name + ': ' + ap[(j + Math.floor(rnd() * ap.length)) % ap.length]; }
+          if (used[name]) name += ' (variant ' + (used[name] + 1) + ')';
+          used[name] = (used[name] || 0) + 1;
+          idn += 1 + Math.floor(rnd() * 6);
+          var rule = makeRule('DR-' + idn, name, t, src, p, weekend);
+          t.rules.push(rule); rules.push(rule);
+        });
+      });
+      // the demo stream proves these silent techniques one by one with validation tests
+      proofQueue = techs.filter(function (t) { return t.plan === 's' && t.rules.every(function (r) { return r.profile === 'never'; }) && !t.rules[0].src.silent; })
+        .sort(function (a, b) { return b.rel - a.rel; }).slice(0, 5);
+      return { techs: techs, rules: rules, sources: sources };
+    }
+    function makeRule(id, name, t, src, pf, weekend) {
+      var daily = new Array(DAYS).fill(0), fp = new Array(DAYS).fill(0), d, j, m;
+      var rate = 0.03 + Math.pow(rnd(), 1.6) * 0.5, lam = 0, tuned = false;
+      if (pf === 'steady') {
+        var ta = t.tactics[0];
+        lam = Math.exp(Math.log(0.08) + rnd() * Math.log(25 / 0.08)) * VOLUME[ta];
+        if (lam > 1.5 && rnd() < .17 * NOISE[ta]) { lam *= 3 + rnd() * 4; rate = .62 + rnd() * .33; tuned = rnd() < .5; }
+        for (d = 0; d < DAYS; d++) {
+          var after = tuned && d >= DAYS - TUNE_AGO;
+          daily[d] = pois(lam * (weekend[d] ? .7 : 1) * (after ? .3 : 1) * (.8 + .4 * rnd()));
+          fp[d] = binom(daily[d], after ? rate * .3 : rate);
+        }
+      } else if (pf === 'rare') {
+        for (m = 1 + Math.floor(rnd() * 3), j = 0; j < m; j++) { d = DAYS - 5 - Math.floor(rnd() * 85); daily[d] += 1 + (rnd() < .3 ? 1 : 0); fp[d] = binom(daily[d], rate); }
+      } else if (pf === 'old') {
+        for (m = 1 + Math.floor(rnd() * 3), j = 0; j < m; j++) { d = DAYS - 91 - Math.floor(rnd() * 85); daily[d] += 1; }
+      }
+      if (src.silentH) {   // nothing arrives after the source went quiet
+        var full = Math.floor(src.silentH / 24), part = (src.silentH % 24) / 24;
+        for (d = DAYS - full; d < DAYS; d++) { daily[d] = 0; fp[d] = 0; }
+        d = DAYS - full - 1; daily[d] = Math.round(daily[d] * (1 - part)); fp[d] = Math.min(fp[d], daily[d]);
+      }
+      return { id: id, name: name, tech: t, src: src, owner: OWNER[src.kind], enabled: pf !== 'off', profile: pf, lam: lam, tuned: tuned,
+        offWhy: pf === 'off' ? OFF_WHY[Math.floor(rnd() * OFF_WHY.length)] : '', daily: daily, fp: fp, validated: 0 };
+    }
+    /* a refresh: a few new alerts in the current 24 h bucket; every third refresh a validation test proves one silent technique */
+    function tick(data, n, now) {
+      var live = data.rules.filter(function (r) { return r.enabled && r.profile === 'steady' && !r.src.silent; });
+      var total = live.reduce(function (s, r) { return s + r.lam; }, 0);
+      for (var k = 0; k < 3 + Math.floor(rnd() * 4); k++) {
+        var x = rnd() * total;
+        for (var i = 0; i < live.length; i++) { x -= live[i].lam; if (x <= 0) { live[i].daily[DAYS - 1] += 1; if (rnd() < .3) live[i].fp[DAYS - 1] += 1; break; } }
+      }
+      if (n % 3 === 2 && proofQueue.length) {
+        var t = proofQueue.shift(), rule = t.rules.filter(function (r) { return r.enabled; })[0];
+        if (rule) { rule.daily[DAYS - 1] += 1; rule.validated = now; return { tech: t, rule: rule }; }
+      }
+      return null;
+    }
+    return { generate: generate, tick: tick };
+  })();
+
+  /* ── state ────────────────────────────────────────────────────────────── */
+  var state = { range: '90d', now: Date.now(), shown: {}, timers: {}, entered: {}, ticks: 0, news: null,
+    spot: { i: -1, items: [], hold: false, timer: null }, watch: { i: 0, timer: null, hold: false, sig: '' }, laneSeen: null };
+  try { var saved = localStorage.getItem('dc.range'); if (RANGES.some(function (r) { return r[0] === saved; })) state.range = saved; } catch (e) { /* storage blocked */ }
+  var D = { techs: [], rules: [], sources: [], alerts: [], fps: [], from: 0 };
+
+  /* ── tiny DOM helpers ─────────────────────────────────────────────────── */
+  var nf = new Intl.NumberFormat('en-US'), cf = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+  function num(v) { return v == null || isNaN(v) ? '—' : nf.format(Math.round(v)); }
+  function compact(v) { return cf.format(v); }
+  function pct(v) { return Math.round(v) + '%'; }
+  function $(id) { return document.getElementById(id); }
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k === 'style' && typeof v === 'object') Object.keys(v).forEach(function (s) { el.style.setProperty(s, v[s]); });
+      else el.setAttribute(k, v === true ? '' : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function fill(el) { el.replaceChildren(); for (var i = 1; i < arguments.length; i++) add(el, arguments[i]); return el; }
+  function add(el, kid) { if (Array.isArray(kid)) kid.forEach(function (k) { add(el, k); }); else if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid)); }
+  function svg(tag, attrs) {
+    var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] != null) el.setAttribute(k, String(attrs[k])); });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function chev() { return svg('svg', { class: 'db-chev', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, svg('path', { d: 'M9 6l6 6-6 6' })); }
+  function clickable(el, fn, label) {
+    el.classList.add('is-click');
+    el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0');
+    if (label) el.setAttribute('aria-label', label);
+    el.addEventListener('click', function (e) { if (e.target.closest('.is-click, button, [role=button]') !== el) return; fn(el); });
+    el.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); fn(el); } });
+    return el;
+  }
+  function stop(fn) { return function (e) { e.stopPropagation(); fn(e.currentTarget); }; }
+  function sum(list, f) { return list.reduce(function (s, x) { return s + f(x); }, 0); }
+  function rangeRow() { return RANGES.filter(function (r) { return r[0] === state.range; })[0]; }
+  function rangeDays() { return rangeRow()[2]; }
+  function win() { return rangeRow()[1]; }
+  function dayAgo(d) { var a = DAYS - 1 - d; return d < 0 ? 'never (180 d)' : a === 0 ? '< 24 h ago' : a + ' d ago'; }
+  function lastFired(d) { return d < 0 ? 'never fired (180 d)' : 'last fired ' + dayAgo(d); }
+  function dur(hrs) { var dd = Math.floor(hrs / 24), hh = Math.round(hrs % 24); return dd ? dd + ' d' + (hh ? ' ' + hh + ' h' : '') : hh + ' h'; }
+  function since(ts) { var s = Math.max(0, Math.round((state.now - ts) / 1000)); return s < 60 ? s + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : dur(s / 3600) + ' ago'; }
+  function dayLabel(i) { return new Date(state.now - (rangeDays() - 1 - i) * DAY).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }); }
+  function tacticNames(t) { return t.tactics.map(function (i) { return TACTICS[i][1]; }).join(', '); }
+  function isOn(r) { return r.enabled; }
+
+  /* count up from what the screen showed last (0 the first time) */
+  function countUp(el, key, to, fmt) {
+    fmt = fmt || num;
+    var from = state.shown[key] != null ? state.shown[key] : 0;
+    state.shown[key] = to;
+    el.dataset.count = String(to);
+    if (still() || from === to || document.hidden) { el.textContent = fmt(to); return; }
+    var t0 = performance.now(), dur1 = 1100, token = {};
+    el._countUp = token;
+    (function step(t) {
+      if (el._countUp !== token) return;
+      var k = Math.min(1, (t - t0) / dur1), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = fmt(from + (to - from) * e);
+      if (k < 1) requestAnimationFrame(step); else el.textContent = fmt(to);
+    })(t0);
+    // rAF can be throttled (background tab, kiosk browser, headless): land on the truth anyway
+    setTimeout(function () { if (el._countUp === token) { el._countUp = null; el.textContent = fmt(to); } }, dur1 + 150);
+  }
+
+  /* ── derived numbers for the chosen proof window ──────────────────────── */
+  function derive() {
+    var N = rangeDays(), from = DAYS - N, d;
+    D.from = from; D.alerts = new Array(N).fill(0); D.fps = new Array(N).fill(0);
+    D.rules.forEach(function (r) {
+      var a = 0, f = 0, last = -1;
+      for (d = DAYS - 1; d >= 0; d--) if (r.daily[d]) { last = d; break; }
+      if (r.enabled) for (d = from; d < DAYS; d++) { a += r.daily[d]; f += r.fp[d]; D.alerts[d - from] += r.daily[d]; D.fps[d - from] += r.fp[d]; }
+      r.alerts = a; r.fps = f; r.fpRate = a ? f / a : 0; r.lastDay = r.enabled ? last : -1;
+      r.status = !r.enabled ? 'off' : !a ? 'silent' : (a >= NOISY_MIN && r.fpRate >= NOISY_FP) ? 'noisy' : 'fired';
+    });
+    D.techs.forEach(function (t) {
+      var on = t.rules.filter(isOn);
+      t.on = on.length; t.off = t.rules.length - on.length; t.alerts = 0; t.fps = 0; t.fired = 0; t.lastDay = -1;
+      on.forEach(function (r) { t.alerts += r.alerts; t.fps += r.fps; if (r.alerts) t.fired += 1; t.lastDay = Math.max(t.lastDay, r.lastDay); });
+      t.status = !on.length ? 'none' : t.fired ? 'proven' : 'silent';
+      t.srcs = []; t.ips = [];
+      t.rules.forEach(function (r) { if (t.srcs.indexOf(r.src) < 0) t.srcs.push(r.src); if (t.ips.indexOf(r.src.ip) < 0) t.ips.push(r.src.ip); });
+    });
+    D.sources.forEach(function (s) {
+      var on = D.rules.filter(function (r) { return r.enabled && r.src === s; }), techs = [];
+      s.on = on.length; s.fired = 0; s.alerts = 0;
+      on.forEach(function (r) { s.alerts += r.alerts; if (r.alerts) s.fired += 1; if (techs.indexOf(r.tech) < 0) techs.push(r.tech); });
+      s.techCount = techs.length;
+    });
+  }
+
+  /* ── VIEWS: one predicate per card = card number AND detail list ─────── */
+  function byRel(a, b) { return b.rel - a.rel || a.id.localeCompare(b.id); }
+  function byAlerts(a, b) { return b.alerts - a.alerts || a.id.localeCompare(b.id); }
+  var VIEWS = {
+    all:      { type: 'tech', title: 'All techniques in scope', kicker: function () { return 'MITRE ATT&CK Enterprise · ' + D.techs.length + ' techniques · status for the last ' + win(); }, test: function () { return true; } },
+    proven:   { type: 'tech', title: 'Proven techniques', kicker: function () { return 'An enabled rule fired in the last ' + win() + ' (real alert or validation test)'; }, test: function (t) { return t.status === 'proven'; }, sort: byAlerts },
+    silent:   { type: 'tech', title: 'Silent techniques', kicker: function () { return 'Enabled rules exist, but none fired in the last ' + win(); }, test: function (t) { return t.status === 'silent'; }, sort: byRel },
+    blind:    { type: 'tech', title: 'Blind spots', kicker: function () { return 'No enabled rule · sorted by how many tracked groups use the technique (demo figure)'; }, test: function (t) { return t.status === 'none'; }, sort: byRel },
+    enabled:  { type: 'rule', title: 'Enabled rules', kicker: function () { return 'Every enabled detection rule · alerts in the last ' + win(); }, test: function (r) { return r.enabled; } },
+    quiet:    { type: 'rule', title: 'Silent rules', kicker: function () { return 'Enabled, but not one alert in the last ' + win(); }, test: function (r) { return r.enabled && r.alerts === 0; }, sort: function (a, b) { return b.lastDay - a.lastDay || a.id.localeCompare(b.id); } },
+    noisy:    { type: 'rule', title: 'Noisy rules', kicker: function () { return 'False-positive rate ≥ ' + NOISY_FP * 100 + '% with ≥ ' + NOISY_MIN + ' alerts in the last ' + win() + ' · sorted by false positives'; }, test: function (r) { return r.status === 'noisy'; }, sort: function (a, b) { return b.fps - a.fps; } },
+    firing:   { type: 'rule', title: 'Rules that fired', kicker: function () { return 'Enabled rules with at least one alert in the last ' + win(); }, test: function (r) { return r.enabled && r.alerts > 0; } },
+    falsepos: { type: 'rule', title: 'False positives', kicker: function () { return 'Alerts closed as false positive in the last ' + win() + ', by rule'; }, test: function (r) { return r.enabled && r.fps > 0; }, metric: function (r) { return r.fps; }, metricWord: 'false positives', sort: function (a, b) { return b.fps - a.fps; } },
+    tuned:    { type: 'rule', title: 'Rules tuned in the sprint', kicker: function () { return 'Noisy rules rewritten ' + TUNE_AGO + ' days ago'; }, test: function (r) { return r.tuned; } },
+    sources:  { type: 'src', title: 'Log sources', kicker: function () { return 'Every log source the rules read · events per day, 7-day average'; }, test: function () { return true; } },
+    quietSrc: { type: 'src', title: 'Silent log sources', kicker: function () { return 'No events for ' + SILENT_SRC_H + ' h or more · their rules cannot fire'; }, test: function (s) { return s.silent; }, sort: function (a, b) { return b.silentH - a.silentH; } }
+  };
+  function count(view) { return TYPES[VIEWS[view].type].all().filter(VIEWS[view].test).length; }
+  function statusCounts(list) { var c = { proven: 0, silent: 0, none: 0, total: list.length }; list.forEach(function (t) { c[t.status] += 1; }); return c; }
+  function laneTechs(i) { return D.techs.filter(function (t) { return t.tactics.indexOf(i) >= 0; }); }
+
+  /* ── build the board once ─────────────────────────────────────────────── */
+  var R = {};
+  function panel(cls, title, sub, onOpen) {
+    var more = h('button', { class: 'db-more', type: 'button', title: 'Open the details of ' + title.toLowerCase(), onclick: function (e) { e.stopPropagation(); onOpen(more); } }, 'Details', chev());
+    var sec = h('section', { class: 'db-panel ' + cls, 'aria-label': title },
+      h('div', { class: 'db-ph' }, h('h2', null, title), h('div', { class: 'db-ph-r' }, sub, more)));
+    sec.addEventListener('click', function (e) { if (e.target.closest('.is-click, button, [role=button], a')) return; onOpen(sec); });
+    sec.style.cursor = 'pointer';
+    for (var i = 4; i < arguments.length; i++) add(sec, arguments[i]);
+    return sec;
+  }
+  function build() {
+    var ranges = $('ranges');
+    RANGES.forEach(function (r) { ranges.append(h('button', { class: 'db-chip', type: 'button', 'data-r': r[0], title: 'Proven = an enabled rule fired in the last ' + r[1], onclick: function () { setRange(r[0]); } }, r[1])); });
+    var board = $('board');
+
+    /* hero: proven coverage ring */
+    var C = 2 * Math.PI * 48;
+    R.ringC = C;
+    R.ring = svg('svg', { class: 'db-ring', viewBox: '0 0 120 120', 'aria-hidden': 'true' },
+      svg('circle', { class: 'db-ring-halo', cx: 60, cy: 60, r: 57 }), svg('circle', { class: 'db-ring-track', cx: 60, cy: 60, r: 48 }));
+    R.seg = {};
+    STATUSES.forEach(function (s) { R.seg[s] = svg('circle', { class: 'db-ring-seg s-' + s, cx: 60, cy: 60, r: 48, 'stroke-dasharray': '0 ' + C, transform: 'rotate(-90 60 60)' }); R.ring.append(R.seg[s]); });
+    R.ring.append(svg('line', { class: 'db-ring-target', x1: 60, y1: 4, x2: 60, y2: 20, transform: 'rotate(' + TARGET * 360 + ' 60 60)' }));
+    var orbit = svg('g', { class: 'db-orbit' }, svg('circle', { cx: 60, cy: 4, r: 3.2 }));
+    orbit.style.animationDelay = -(Date.now() % 7000) + 'ms';
+    R.ring.querySelector('.db-ring-halo').style.animationDelay = -(Date.now() % 60000) + 'ms';
+    R.ring.append(orbit);
+    R.heroBig = h('span', { class: 'db-big' }, '—');
+    R.heroN = h('b', null, '—'); R.heroOf = h('span', null, '—'); R.heroWin = h('span');
+    R.chips = {};
+    var chips = h('div', { class: 'db-hero-sub' }, STATUSES.map(function (s) {
+      R.chips[s] = { b: h('b', null, '—') };
+      R.chips[s].el = h('button', { type: 'button', class: 'db-pchip s-' + s, style: { '--c': SCOLOR[s] }, onclick: stop(function (el) { Detail.open(listSpec({ proven: 'proven', silent: 'silent', none: 'blind' }[s]), el); }) }, h('i'), SLABEL[s] + ' ', R.chips[s].b);
+      return R.chips[s].el;
+    }));
+    R.hero = clickable(h('div', { class: 'db-hero' }, h('div', { class: 'db-sheen', 'aria-hidden': 'true' }), R.ring,
+      h('div', { class: 'db-hero-text' }, h('div', { class: 'db-k' }, 'Proven detection coverage'),
+        h('div', { class: 'db-hero-line' }, R.heroBig, h('span', { class: 'db-hero-frac' }, h('span', null, R.heroN, ' of ', R.heroOf, ' techniques'), h('small', null, h('i'), 'target ' + TARGET * 100 + '% · fired within ', R.heroWin))),
+        chips),
+      h('span', { class: 'db-go', 'aria-hidden': 'true' }, chev())), function (el) { Detail.open(listSpec('proven'), el); }, 'Proven coverage: show the proven techniques');
+
+    /* KPI tiles */
+    var TILES = [['enabled', 'Rules enabled', 'tone-in'], ['proven', 'Techniques proven', 'tone-ok'], ['quiet', 'Silent rules', 'tone-warn'], ['blind', 'Blind spots', 'tone-none'], ['noisy', 'Noisy rules', 'tone-vi']];
+    R.tiles = {};
+    var tiles = h('div', { class: 'db-tiles' });
+    TILES.forEach(function (d, i) {
+      var t = { v: h('div', { class: 'db-tile-v' }, '—'), s: h('div', { class: 'db-tile-s' }), bar: h('i') };
+      t.el = clickable(h('div', { class: 'db-tile ' + d[2], style: { '--i': i } },
+        h('div', { class: 'db-tile-k' }, d[1]), t.v, t.s, h('div', { class: 'db-tile-bar', 'aria-hidden': 'true' }, t.bar),
+        h('span', { class: 'db-go', 'aria-hidden': 'true' }, chev())), function (el) { Detail.open(listSpec(d[0]), el); }, d[1] + ': show the list');
+      R.tiles[d[0]] = t;
+      tiles.append(t.el);
+    });
+    board.append(h('div', { class: 'db-gauges' }, R.hero, tiles));
+
+    /* coverage lanes: one 100 % bar per tactic */
+    R.lnSub = h('small');
+    R.lnList = h('div', { class: 'ln-list', style: { '--target': TARGET * 100 + '%' } },
+      h('div', { class: 'ln-head', 'aria-hidden': 'true' }, h('span', null, 'Tactic'),
+        h('span', { class: 'ln-legend' }, h('span', null, h('i', { style: { '--c': 'var(--ok)' } }), 'Proven (fired)'), h('span', null, h('i', { style: { '--c': 'var(--warn)' } }), 'Rule, silent'), h('span', null, h('i', { class: 's-none' }), 'No rule'), h('span', null, h('i', { class: 's-target' }), 'Target ' + TARGET * 100 + '%')),
+        h('span', { class: 'ln-h-cnt' }, h('i', { style: { '--c': 'var(--ok)' }, title: 'Proven' }), h('i', { style: { '--c': 'var(--warn)' }, title: 'Rule, silent' }), h('i', { class: 's-none', title: 'No rule' })), h('span', { class: 'ln-h-pct' }, 'Proven')));
+    R.lanes = TACTICS.map(function (ta, i) {
+      var L = { segs: {}, cnt: {}, i: i };
+      STATUSES.forEach(function (s) {
+        L.segs[s] = h('button', { type: 'button', class: 'ln-seg s-' + s, hidden: true, onclick: stop(function (el) { Detail.open(tacticList(i, s), el); }) });
+        L.cnt[s] = h('button', { type: 'button', class: 'c-' + s, onclick: stop(function (el) { Detail.open(tacticList(i, s), el); }) }, '0');
+      });
+      L.pct = h('span', { class: 'ln-pct' }, '—');
+      L.el = clickable(h('div', { class: 'ln', style: { '--i': i } },
+        h('span', { class: 'ln-name' }, h('small', null, ta[0]), h('span', null, ta[1])),
+        h('span', { class: 'ln-bar' }, L.segs.proven, L.segs.silent, L.segs.none),
+        h('span', { class: 'ln-cnt' }, L.cnt.proven, L.cnt.silent, L.cnt.none), L.pct), function (el) { Detail.open(tacticList(i), el); }, ta[1]);
+      L.el.addEventListener('mouseenter', function () { spotTo(i, true); });
+      L.el.addEventListener('focus', function () { spotTo(i, true); });
+      L.el.addEventListener('mouseleave', function () { state.spot.hold = false; });
+      L.el.addEventListener('blur', function () { state.spot.hold = false; });
+      R.lnList.append(L.el);
+      return L;
+    });
+    R.lnCap = h('div', { class: 'ln-cap', 'aria-live': 'off' });
+    board.append(panel('ln-panel', 'Coverage by tactic', R.lnSub, function (el) { Detail.open(groupSpec('tactic'), el); }, R.lnList, R.lnCap));
+
+    /* alerts per day */
+    R.tlSub = h('small'); R.tlLegend = h('div', { class: 'db-legend' }); R.tl = h('div', { class: 'db-tl-body' }); R.tlX = h('div', { class: 'db-tl-x' });
+    board.append(panel('db-trend', 'Alerts per day', R.tlSub, function (el) { Detail.open(listSpec('firing'), el); }, R.tlLegend, R.tl, R.tlX));
+
+    /* watch list */
+    R.wlSub = h('small'); R.wlTabs = h('div', { class: 'wl-tabs', role: 'group', 'aria-label': 'Watch list' }); R.wlList = h('ul', { class: 'wl-list' });
+    R.wlTab = WATCH.map(function (w, i) {
+      var b = h('b', null, '—');
+      var tab = h('button', { type: 'button', class: 'wl-tab s-' + w.tone, style: { '--c': w.c }, title: w.label + ': show here · click again for the full list',
+        onclick: stop(function (el) { if (state.watch.i === i) Detail.open(listSpec(w.view), el); else rotateTo(i); }) }, h('i'), h('span', null, w.label), b, h('span', { class: 'wl-prog', 'aria-hidden': 'true' }));
+      R.wlTabs.append(tab);
+      return { el: tab, b: b };
+    });
+    var wl = panel('wl-panel', 'Watch list', R.wlSub, function (el) { Detail.open(listSpec(WATCH[state.watch.i].view), el); }, R.wlTabs, R.wlList);
+    wl.addEventListener('mouseenter', function () { state.watch.hold = true; rotateSchedule(); });
+    wl.addEventListener('mouseleave', function () { state.watch.hold = false; rotateSchedule(); });
+    board.append(wl);
+
+    /* rankings */
+    R.r1 = h('ul', { class: 'db-rank' }); R.r2 = h('ul', { class: 'db-rank' }); R.r3 = h('ul', { class: 'db-rank' });
+    R.r1Sub = h('small'); R.r2Sub = h('small'); R.r3Sub = h('small');
+    board.append(panel('db-r1', 'Most active techniques', R.r1Sub, function (el) { Detail.open(groupSpec('tech'), el); }, R.r1));
+    board.append(panel('db-r2', 'Log sources by volume', R.r2Sub, function (el) { Detail.open(groupSpec('src'), el); }, R.r2));
+    board.append(panel('db-r3', 'Rules by false-positive rate', R.r3Sub, function (el) { Detail.open(groupSpec('fp'), el); }, R.r3));
+  }
+
+  /* ── render ───────────────────────────────────────────────────────────── */
+  function render() {
+    var board = $('board');
+    var first = !state.entered[state.range];
+    state.entered[state.range] = true;
+    if (first && !still()) { board.classList.add('is-enter'); clearTimeout(state.timers.enter); state.timers.enter = setTimeout(function () { board.classList.remove('is-enter'); }, ENTER_MS); }
+    document.querySelectorAll('.db-chip').forEach(function (b) { var on = b.dataset.r === state.range; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    $('stamp').textContent = 'Updated ' + new Date(state.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    renderHero(); renderTiles(); renderLanes(first); renderTrend(); renderWatch(false); renderRanks();
+    runRefreshLine();
+  }
+
+  function renderHero() {
+    var c = statusCounts(D.techs), C = R.ringC, acc = 0;
+    countUp(R.heroBig, 'hero', c.total ? c.proven / c.total * 100 : 0, pct);
+    R.heroBig.dataset.proven = c.proven; R.heroBig.dataset.total = c.total;
+    countUp(R.heroN, 'heroN', c.proven); R.heroOf.textContent = num(c.total); R.heroWin.textContent = win();
+    var draw = function () {
+      STATUSES.forEach(function (s) {
+        var len = c.total ? C * c[s] / c.total : 0;
+        R.seg[s].setAttribute('stroke-dasharray', Math.max(0, len - 2).toFixed(2) + ' ' + C.toFixed(2));
+        R.seg[s].setAttribute('stroke-dashoffset', (-acc).toFixed(2));
+        acc += len;
+      });
+    };
+    if (R.ringDrawn || still()) draw(); else { R.ringDrawn = true; requestAnimationFrame(function () { requestAnimationFrame(draw); }); }
+    STATUSES.forEach(function (s) { R.chips[s].b.textContent = num(c[s]); R.chips[s].b.dataset.count = c[s]; R.chips[s].el.setAttribute('aria-label', SLABEL[s] + ': ' + c[s] + ' techniques'); });
+  }
+
+  function renderTiles() {
+    var techs = D.techs.length, enabled = count('enabled'), allRules = D.rules.length;
+    var allFp = sum(D.rules, function (r) { return r.fps; }), noisyFp = sum(D.rules.filter(VIEWS.noisy.test), function (r) { return r.fps; });
+    var subs = {
+      enabled: [[h('b', null, num(allRules)), ' rules in total · ', h('b', null, num(allRules - enabled)), ' disabled'], enabled / allRules],
+      proven: [[h('b', null, pct(count('proven') / techs * 100)), ' of ' + techs + ' techniques fired a rule in ' + win()], count('proven') / techs],
+      quiet: [[h('b', null, pct(count('quiet') / enabled * 100)), ' of enabled rules · no alert in ' + win()], count('quiet') / enabled],
+      blind: [[h('b', null, pct(count('blind') / techs * 100)), ' of techniques have no enabled rule'], count('blind') / techs],
+      noisy: [['make ', h('b', null, pct(allFp ? noisyFp / allFp * 100 : 0)), ' of all false positives in ' + win()], allFp ? noisyFp / allFp : 0]
+    };
+    Object.keys(R.tiles).forEach(function (k) {
+      var t = R.tiles[k];
+      countUp(t.v, 'tile.' + k, count(k));
+      fill(t.s, subs[k][0]);
+      t.bar.style.transform = 'scaleX(' + Math.min(1, subs[k][1]).toFixed(3) + ')';
+    });
+  }
+
+  /* coverage lanes + the spotlight over the biggest gaps */
+  function renderLanes(first) {
+    var seen = state.laneSeen, now = {};
+    R.lnSub.textContent = D.techs.length + ' techniques · 14 tactics · proven = fired in ' + win();
+    R.lanes.forEach(function (L) {
+      var c = statusCounts(laneTechs(L.i)), sig = c.proven + '/' + c.silent + '/' + c.none;
+      L.c = c; now[L.i] = sig;
+      STATUSES.forEach(function (s) {
+        L.segs[s].hidden = !c[s]; L.segs[s].style.flexGrow = c[s];
+        L.segs[s].setAttribute('aria-label', TACTICS[L.i][1] + ': ' + c[s] + ' ' + SLABEL[s].toLowerCase());
+        L.segs[s].title = TACTICS[L.i][1] + ' · ' + SLABEL[s] + ': ' + c[s] + ' of ' + c.total;
+        L.cnt[s].textContent = num(c[s]); L.cnt[s].dataset.n = c[s]; L.cnt[s].classList.toggle('is-zero', !c[s]);
+        L.cnt[s].title = SLABEL[s] + ': ' + c[s];
+      });
+      L.pct.textContent = pct(c.total ? c.proven / c.total * 100 : 0);
+      L.pct.classList.toggle('is-met', c.total && c.proven / c.total >= TARGET);
+      L.el.setAttribute('aria-label', TACTICS[L.i][1] + ': ' + c.proven + ' proven, ' + c.silent + ' silent, ' + c.none + ' without a rule, of ' + c.total);
+      if (seen && !first && seen[L.i] !== sig && !still()) {
+        L.el.classList.remove('is-flash'); void L.el.offsetWidth; L.el.classList.add('is-flash');
+        setTimeout(function () { L.el.classList.remove('is-flash'); }, 2600);
+      }
+    });
+    state.laneSeen = now;
+    var order = R.lanes.slice().sort(function (a, b) { return (b.c.silent + b.c.none) - (a.c.silent + a.c.none) || a.i - b.i; }).slice(0, 6);
+    state.spot.items = order.map(function (L) { return L.i; });
+    if (first || state.spot.i < 0) { state.spot.i = -1; spotNext(); } else spotTo(state.spot.i);
+  }
+  function spotTo(i, hold) {
+    if (hold) state.spot.hold = true;
+    state.spot.i = i;
+    R.lanes.forEach(function (L) { L.el.classList.toggle('is-spot', L.i === i); });
+    var L = R.lanes[i], c = L.c, gap = laneTechs(i).filter(function (t) { return t.status === 'none'; }).sort(byRel)[0]
+      || laneTechs(i).filter(function (t) { return t.status === 'silent'; }).sort(byRel)[0];
+    if (state.news && state.news.until > Date.now()) {
+      var n = state.news;
+      fill(R.lnCap, h('span', { class: 'ln-cap-k is-news' }, 'Just proven'), h('span', { class: 'db-pill', style: { '--c': 'var(--ok)' } }, n.tech.id),
+        h('span', null, n.tech.name), h('span', null, n.rule.id + ' fired in a validation test'),
+        h('button', { type: 'button', onclick: stop(function (el) { Detail.open(recordSpec('tech', n.tech), el); }) }, 'Open'));
+      return;
+    }
+    fill(R.lnCap, h('span', { class: 'ln-cap-k' }, hold ? 'Tactic' : 'Biggest gaps'), h('span', { class: 'db-pill', style: { '--c': 'var(--in)' } }, TACTICS[i][0]),
+      h('span', null, TACTICS[i][1]), h('span', null, h('b', null, num(c.proven)), ' of ' + c.total + ' proven'),
+      h('span', null, h('b', null, num(c.silent)), ' silent'), h('span', null, h('b', null, num(c.none)), ' no rule'),
+      gap ? h('span', null, 'next gap') : null,
+      gap ? h('button', { type: 'button', title: gap.id + ' ' + gap.name, onclick: stop(function (el) { Detail.open(recordSpec('tech', gap), el); }) }, gap.id + ' ' + gap.name) : null);
+  }
+  function spotNext() {
+    clearTimeout(state.spot.timer);
+    var items = state.spot.items;
+    if (!items.length) return;
+    if (!state.spot.hold) { var k = items.indexOf(state.spot.i); spotTo(items[(k + 1) % items.length]); }
+    if (still() || document.hidden || Detail.isOpen()) return;
+    state.spot.timer = setTimeout(spotNext, SPOT_MS);
+  }
+
+  /* alerts per day: two lines, crosshair, click a day for its rules */
+  function renderTrend() {
+    var N = rangeDays(), al = D.alerts, fp = D.fps, from = D.from;
+    var max = Math.max(4, Math.max.apply(null, al)); max = Math.ceil(max / 400) * 400;
+    var W = 1000, H = 300;
+    function pts(arr) { return arr.map(function (v, i) { return [(i / Math.max(1, N - 1)) * W, H - (v / max) * H]; }); }
+    function path(p) { return p.map(function (q, i) { return (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join(' '); }
+    var pa = pts(al), pf = pts(fp);
+    var defs = svg('defs', null, svg('linearGradient', { id: 'dcArea', x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: '0', 'stop-color': '#22d3ee', 'stop-opacity': '.2' }), svg('stop', { offset: '1', 'stop-color': '#22d3ee', 'stop-opacity': '0' })));
+    var grid = [0, .25, .5, .75].map(function (f) { return svg('line', { class: 'db-tl-grid', x1: 0, x2: W, y1: f * H, y2: f * H }); });
+    var area = svg('path', { class: 'db-tl-area', d: path(pa) + ' L' + W + ' ' + H + ' L0 ' + H + ' Z', fill: 'url(#dcArea)' });
+    var la = svg('path', { class: 'db-tl-line', d: path(pa), stroke: '#22d3ee', pathLength: 1 });
+    var lf = svg('path', { class: 'db-tl-line', d: path(pf), stroke: '#a78bfa', pathLength: 1 });
+    var s = svg('svg', { class: 'db-tl-svg', viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, defs, grid, area, lf, la);
+    var ys = [1, .5].map(function (f) { return h('span', { class: 'db-tl-y', style: { top: ((1 - f) * 100) + '%' } }, num(max * f)); });
+    var cross = h('div', { class: 'db-tl-cross', hidden: true }), tip = h('div', { class: 'db-tl-tip', hidden: true });
+    var live = h('span', { class: 'tl-live', style: { left: '100%', top: (100 - al[N - 1] / max * 100) + '%' } });
+    var tuneIdx = DAYS - TUNE_AGO - from, mark = null;
+    if (tuneIdx > 0 && tuneIdx < N) {
+      var fx = tuneIdx / (N - 1);
+      mark = h('button', { type: 'button', class: 'tl-mark' + (fx > .7 ? ' is-left' : ''), style: { left: (fx * 100) + '%' }, title: 'Tuning sprint ' + TUNE_AGO + ' days ago: open the tuned rules',
+        onclick: stop(function (el) { Detail.open(listSpec('tuned'), el); }) }, h('span', null, 'Tuning sprint'));
+    }
+    fill(R.tl, s, ys, mark, live, cross, tip);
+    var tot = sum(al, Number), totFp = sum(fp, Number), peak = al.indexOf(Math.max.apply(null, al));
+    R.tlLegend.dataset.alerts = tot; R.tlLegend.dataset.fps = totFp;
+    R.tlLegend.replaceChildren(
+      h('button', { type: 'button', style: { '--c': 'var(--in)' }, onclick: stop(function (el) { Detail.open(listSpec('firing'), el); }) }, h('i'), 'Alerts ', h('b', null, num(tot))),
+      h('button', { type: 'button', style: { '--c': 'var(--vi)' }, onclick: stop(function (el) { Detail.open(listSpec('falsepos'), el); }) }, h('i'), 'False positives ', h('b', null, num(totFp)), ' (' + pct(tot ? totFp / tot * 100 : 0) + ')'),
+      h('button', { type: 'button', onclick: stop(function (el) { Detail.open(daySpec(peak), el); }) }, 'Peak ', h('b', null, num(al[peak])), ' · ' + dayLabel(peak)));
+    fill(R.tlSub, h('span', { class: 'db-livetag' }, 'per 24 h · last ' + win()));
+    R.tlX.replaceChildren(h('span', null, dayLabel(0)), h('span', null, dayLabel(Math.floor((N - 1) / 2))), h('span', null, 'now'));
+    var hover = -1;
+    R.tl.onmousemove = function (e) {
+      if (e.target.closest('.tl-mark')) { cross.hidden = true; tip.hidden = true; hover = -1; return; }
+      var box = R.tl.getBoundingClientRect(), f = (e.clientX - box.left) / box.width;
+      hover = Math.max(0, Math.min(N - 1, Math.round(f * (N - 1))));
+      var x = (hover / Math.max(1, N - 1)) * box.width;
+      cross.hidden = false; tip.hidden = false; cross.style.left = x + 'px';
+      tip.style.left = Math.min(box.width - 160, Math.max(0, x + 8)) + 'px';
+      tip.replaceChildren(h('div', null, h('b', null, '24 h to ' + dayLabel(hover))), h('div', null, 'Alerts ', h('b', null, num(al[hover]))),
+        h('div', null, 'False positives ', h('b', null, num(fp[hover]))), h('div', null, 'click: rules that fired'));
+    };
+    R.tl.onmouseleave = function () { cross.hidden = true; tip.hidden = true; hover = -1; };
+    R.tl.onclick = function (e) { e.stopPropagation(); if (e.target.closest('.tl-mark')) return; Detail.open(hover < 0 ? listSpec('firing') : daySpec(hover), R.tl); };
+  }
+
+  /* watch list: three short lists that take turns */
+  var WATCH = [
+    { key: 'blind', view: 'blind', label: 'Blind spots', tone: 'none', c: 'var(--none)', sub: function (n) { return n + ' techniques · by tracked groups'; },
+      row: function (t) { return { c: 'var(--none)', pill: 'NO RULE', title: [h('small', null, t.id), t.name], meta: tacticNames(t) + (t.off ? ' · ' + t.off + ' disabled rule' : ''), v: [num(t.rel), h('small', null, 'groups')], open: recordSpec('tech', t) }; } },
+    { key: 'quietSrc', view: 'quietSrc', label: 'Silent sources', tone: 'warn', c: 'var(--warn)', sub: function (n) { return n + ' of ' + D.sources.length + ' sources · no events ≥ ' + SILENT_SRC_H + ' h'; },
+      row: function (s) { return { c: 'var(--warn)', pill: 'SILENT', title: s.name, meta: s.on + ' rules · ' + s.collector, v: [dur(s.silentH), h('small', null, 'quiet')], open: recordSpec('src', s) }; },
+      foot: function (n) { var live = D.sources.length - n; return [live + ' other sources sent events in the last ' + SILENT_SRC_H + ' h', fieldList('src', 'Live sources', 'Sources that sent events in the last ' + SILENT_SRC_H + ' h', function (x) { return !x.silent; })]; } },
+    { key: 'noisy', view: 'noisy', label: 'Noisy rules', tone: 'vi', c: 'var(--vi)', sub: function (n) { return n + ' rules · FP ≥ ' + NOISY_FP * 100 + '% · by false positives'; },
+      row: function (r) { return { c: 'var(--vi)', pill: pct(r.fpRate * 100) + ' FP', title: [h('small', null, r.id), r.name], meta: r.tech.id + ' · ' + r.src.name, v: [num(r.fps), h('small', null, 'FP')], open: recordSpec('rule', r) }; } }
+  ];
+  function watchItems(w) { var V = VIEWS[w.view]; return TYPES[V.type].all().filter(V.test).sort(V.sort || TYPES[V.type].sort); }
+  function renderWatch(rotated) {
+    var w = WATCH[state.watch.i], items = watchItems(w);
+    WATCH.forEach(function (x, i) {
+      var n = watchItems(x).length;
+      R.wlTab[i].b.textContent = num(n); R.wlTab[i].b.dataset.count = n;
+      R.wlTab[i].el.classList.toggle('active', i === state.watch.i);
+      R.wlTab[i].el.setAttribute('aria-pressed', i === state.watch.i ? 'true' : 'false');
+    });
+    R.wlSub.textContent = w.sub(items.length);
+    var sig = w.key + ':' + items.slice(0, 12).map(function (x) { return (x.id || x.key) + (x.fps || x.rel || x.silentH); }).join(',');
+    if (sig !== state.watch.sig || rotated) {
+      state.watch.sig = sig;
+      R.wlList.replaceChildren.apply(R.wlList, items.length ? items.slice(0, 14).map(function (x, i) {
+        var r = w.row(x);
+        var li = h('li', { class: 'wl-row', style: { '--c': r.c, '--i': i } },
+          h('span', { class: 'db-pill' + (w.tone === 'none' ? ' s-none' : ''), style: { '--c': r.c } }, r.pill), h('span', { class: 'wl-t' }, r.title), h('span', { class: 'wl-m' }, r.meta), h('span', { class: 'wl-v' }, r.v));
+        return clickable(li, function (el) { Detail.open(r.open, el); }, (x.id ? x.id + ' ' : '') + x.name);
+      }) : [h('li', { class: 'db-none' }, 'Nothing on this list. Well done.')]);
+      if (w.foot) { var ft = w.foot(items.length); R.wlList.append(clickable(h('li', { class: 'wl-foot', 'data-n': D.sources.length - items.length }, ft[0]), function (el) { Detail.open(ft[1], el); }, ft[0])); }
+      if (rotated && !still()) { R.wlList.classList.remove('is-rot'); void R.wlList.offsetWidth; R.wlList.classList.add('is-rot'); setTimeout(function () { R.wlList.classList.remove('is-rot'); }, 1300); }
+    }
+    fitRows(R.wlList);
+    if (!state.watch.timer && !rotated) rotateSchedule();
+  }
+  function rotateTo(i) { state.watch.i = (i + WATCH.length) % WATCH.length; renderWatch(true); rotateSchedule(); }
+  function rotateSchedule() {
+    clearTimeout(state.watch.timer); state.watch.timer = null;
+    R.wlTab.forEach(function (t) { t.el.classList.remove('is-run'); });
+    if (still() || document.hidden || Detail.isOpen() || state.watch.hold) return;
+    var tab = R.wlTab[state.watch.i].el;
+    tab.style.setProperty('--rot', ROTATE_MS / 1000 + 's'); void tab.offsetWidth; tab.classList.add('is-run');
+    state.watch.timer = setTimeout(function () { state.watch.timer = null; rotateTo(state.watch.i + 1); }, ROTATE_MS);
+  }
+
+  /* rankings: rows are reused by key, so a refresh moves bars instead of refilling them */
+  function renderRanks() {
+    var techs = D.techs.filter(function (t) { return t.alerts > 0; }).sort(byAlerts), tmax = techs.length ? techs[0].alerts : 1;
+    R.r1Sub.textContent = 'alerts · ' + win() + ' · ' + techs.length + ' fired';
+    rank(R.r1, techs.slice(0, 8).map(function (t) { return { key: t.id, n: t.alerts, c: 'var(--ok)', name: [t.name, h('small', null, t.id)], v: num(t.alerts), w: t.alerts / tmax, label: t.id + ' ' + t.name + ': ' + t.alerts + ' alerts', open: function () { return techRules(t); } }; }));
+    var srcs = D.sources.slice().sort(function (a, b) { return b.vol - a.vol; }), smax = srcs[0].vol;
+    R.r2Sub.textContent = srcs.length + ' sources · events / day, 7-day avg';
+    rank(R.r2, srcs.slice(0, 8).map(function (s) { return { key: s.key, n: s.vol, c: s.silent ? 'var(--warn)' : 'var(--in)', name: [s.name, s.silent ? h('small', { class: 'is-warn' }, 'silent ' + dur(s.silentH)) : h('small', null, s.kind)], v: compact(s.vol), w: s.vol / smax, label: s.name + ': ' + compact(s.vol) + ' events per day', open: function () { return recordSpec('src', s); } }; }));
+    var fpr = fpRules();
+    R.r3Sub.textContent = '≥ ' + NOISY_MIN + ' alerts · ' + win() + ' · ' + fpr.length + ' rules';
+    rank(R.r3, fpr.slice(0, 8).map(function (r) { return { key: r.id, n: Math.round(r.fpRate * 100), c: 'var(--vi)', name: [r.name, h('small', null, r.id)], v: pct(r.fpRate * 100), w: r.fpRate, label: r.name + ': ' + pct(r.fpRate * 100) + ' false positives', open: function () { return recordSpec('rule', r); } }; }));
+  }
+  function fpRules() { return D.rules.filter(function (r) { return r.enabled && r.alerts >= NOISY_MIN; }).sort(function (a, b) { return b.fpRate - a.fpRate || b.alerts - a.alerts; }); }
+  function rank(ul, rows) {
+    var old = ul._rows || {}, next = {};
+    if (!rows.length) { ul._rows = {}; ul.replaceChildren(h('li', { class: 'db-none' }, 'Nothing in this window.')); return; }
+    var lis = rows.map(function (g, i) {
+      var r = old[g.key];
+      if (!r) {
+        r = { idx: h('span', { class: 'db-rk-i' }), name: h('span', { class: 'db-rk-name' }), v: h('span', { class: 'db-rk-v' }) };
+        r.li = h('li', { class: 'db-rk' }, r.idx, r.name, h('span', { class: 'db-rk-bar', 'aria-hidden': 'true' }, h('i')), r.v);
+        clickable(r.li, function (el) { Detail.open(r.open(), el); });
+        r.fresh = true;
+      }
+      r.open = g.open;
+      r.li.style.setProperty('--c', g.c); r.li.style.setProperty('--i', i);
+      r.idx.textContent = i + 1; fill(r.name, g.name); r.v.textContent = g.v; r.li.dataset.n = g.n;
+      r.li.setAttribute('aria-label', g.label);
+      if (r.fresh) { r.fresh = false; var li = r.li; requestAnimationFrame(function () { li.style.setProperty('--w', g.w.toFixed(3)); }); } else r.li.style.setProperty('--w', g.w.toFixed(3));
+      next[g.key] = r;
+      return r.li;
+    });
+    ul._rows = next;
+    ul.replaceChildren.apply(ul, lis);
+    fitRows(ul);
+  }
+  /* a list shows only the rows that fit whole; the panel's Details has the rest */
+  function fitRows(ul) {
+    var rows = Array.prototype.slice.call(ul.children);
+    rows.forEach(function (li) { li.hidden = false; });
+    var limit = ul.clientHeight;
+    if (!limit) return;
+    rows.forEach(function (li) { if (li.offsetTop - ul.offsetTop + li.offsetHeight > limit + 1) li.hidden = true; });
+  }
+
+  /* refresh line: runs for exactly one poll interval */
+  function runRefreshLine() {
+    var el = $('refresh');
+    el.style.setProperty('--poll', (POLL_MS / 1000) + 's');
+    el.classList.remove('is-run'); void el.offsetWidth; el.classList.add('is-run');
+  }
+
+  /* ── detail specs ─────────────────────────────────────────────────────── */
+  function listSpec(view) { var V = VIEWS[view]; return { kind: 'list', type: V.type, title: V.title, kicker: V.kicker(), test: V.test, sort: V.sort, metric: V.metric, metricWord: V.metricWord, view: view }; }
+  function tacticList(i, s) {
+    var ta = TACTICS[i];
+    return { kind: 'list', type: 'tech', title: ta[1] + (s ? ' · ' + SLABEL[s].toLowerCase() : ''), crumb: ta[0] + (s ? ' ' + SLABEL[s].toLowerCase() : ''),
+      kicker: ta[0] + ' ' + ta[1] + ' · ' + (s ? SLABEL[s].toLowerCase() + ' techniques' : 'every technique, gaps first') + ' · proof window ' + win(),
+      test: function (t) { return t.tactics.indexOf(i) >= 0 && (!s || t.status === s); } };
+  }
+  function techRules(t) {
+    return { kind: 'list', type: 'rule', title: t.id + ' ' + t.name, crumb: t.id + ' rules', kicker: 'Enabled rules mapped to ' + t.id + ' · alerts in the last ' + win(),
+      test: function (r) { return r.tech === t && r.enabled; } };
+  }
+  function fieldList(type, title, kicker, test) { return { kind: 'list', type: type, title: title, crumb: title, kicker: kicker, test: test }; }
+  function daySpec(i) {
+    var di = D.from + i, label = dayLabel(i);
+    return { kind: 'list', type: 'rule', title: 'Alerts in the 24 h to ' + label, crumb: label, kicker: 'Rules that fired in this 24 h bucket, most alerts first',
+      test: function (r) { return r.enabled && r.daily[di] > 0; }, metric: function (r) { return r.daily[di]; }, metricWord: 'alerts', sort: function (a, b) { return b.daily[di] - a.daily[di]; } };
+  }
+  function recordSpec(type, x) { return { kind: 'record', type: type, title: x.id ? x.id + ' ' + x.name : x.name, crumb: x.id || x.name, kicker: TYPES[type].one, rec: x }; }
+  function groupSpec(which) {
+    var G = {
+      tactic: { title: 'Coverage by tactic', kicker: function () { return '14 ATT&CK tactics · share of techniques proven in the last ' + win() + ' · a technique can sit in several tactics'; },
+        items: function () { return TACTICS.map(function (ta, i) { var c = statusCounts(laneTechs(i)); return { label: ta[0] + ' ' + ta[1], sub: c.proven + ' proven · ' + c.silent + ' silent · ' + c.none + ' no rule', v: pct(c.proven / c.total * 100), w: c.proven / c.total, c: 'var(--ok)', open: tacticList(i) }; }); } },
+      tech: { title: 'Most active techniques', kicker: function () { return 'Every technique with alerts in the last ' + win() + ', most alerts first'; },
+        items: function () { var l = D.techs.filter(function (t) { return t.alerts > 0; }).sort(byAlerts), mx = l.length ? l[0].alerts : 1; return l.map(function (t) { return { label: t.id + ' ' + t.name, sub: tacticNames(t), v: num(t.alerts), w: t.alerts / mx, c: 'var(--ok)', open: techRules(t) }; }); } },
+      src: { title: 'Log sources by volume', kicker: function () { return 'Events per day, 7-day average · every source the rules read'; },
+        items: function () { var l = D.sources.slice().sort(function (a, b) { return b.vol - a.vol; }), mx = l[0].vol; return l.map(function (s) { return { label: s.name, sub: s.kind + ' · ' + s.collector + (s.silent ? ' · silent ' + dur(s.silentH) : ''), v: compact(s.vol), w: s.vol / mx, c: s.silent ? 'var(--warn)' : 'var(--in)', open: recordSpec('src', s) }; }); } },
+      fp: { title: 'Rules by false-positive rate', kicker: function () { return 'Enabled rules with ≥ ' + NOISY_MIN + ' alerts in the last ' + win() + ', highest false-positive rate first'; },
+        items: function () { return fpRules().map(function (r) { return { label: r.name, sub: r.id + ' · ' + num(r.alerts) + ' alerts', v: pct(r.fpRate * 100), w: r.fpRate, c: 'var(--vi)', open: recordSpec('rule', r) }; }); } }
+    };
+    var g = G[which];
+    return { kind: 'groups', title: g.title, crumb: g.title, kicker: g.kicker(), groups: g.items };
+  }
+
+  /* ── record types: rows, records, search fields ──────────────────────── */
+  var TYPES = {
+    tech: {
+      one: 'ATT&CK technique', many: 'techniques', all: function () { return D.techs; },
+      sort: function (a, b) { var o = { none: 0, silent: 1, proven: 2 }; return o[a.status] - o[b.status] || byRel(a, b); },
+      hay: function (t) { return [t.id, t.name, tacticNames(t), t.tactics.map(function (i) { return TACTICS[i][0]; }).join(' '), t.status, t.status === 'none' ? 'no rule blind spot' : '', t.srcs.map(function (s) { return s.name; }).join(' '), t.rules.map(function (r) { return r.id; }).join(' ')].join(' ').toLowerCase(); },
+      field: { id: function (t) { return t.id; }, name: function (t) { return t.name; }, tactic: function (t) { return tacticNames(t) + ' ' + t.tactics.map(function (i) { return TACTICS[i][0]; }).join(' '); }, status: function (t) { return t.status; },
+        source: function (t) { return t.srcs.map(function (s) { return s.name + ' ' + s.key; }).join(' '); }, rule: function (t) { return t.rules.map(function (r) { return r.id; }).join(' '); } },
+      ips: function (t) { return t.ips; },
+      help: 'Words match anywhere · <code>field:value</code> (id, tactic, status, source, rule) · <code>-word</code> excludes · collector IP or CIDR · "exact phrase"',
+      ph: 'Search… e.g. tactic:discovery  status:silent  source:sysmon  -T1003  "credential access"',
+      row: function (t, toks) {
+        var c = SCOLOR[t.status], right = t.status === 'proven' ? [h('b', null, num(t.alerts)), ' alerts', h('br'), lastFired(t.lastDay)]
+          : t.status === 'silent' ? [h('b', null, t.on), ' rule' + (t.on > 1 ? 's' : '') + ', silent', h('br'), lastFired(t.lastDay)] : [h('b', null, num(t.rel)), ' groups', h('br'), t.off ? t.off + ' disabled rule' : 'no rule written'];
+        return [h('span', { class: 'db-pill' + (t.status === 'none' ? ' s-none' : ''), style: { '--c': c } }, t.status === 'none' ? 'NO RULE' : t.status.toUpperCase()),
+          h('div', { style: { 'min-width': 0 } }, h('div', { class: 'dt-row-t' }, mark(t.id + ' ' + t.name, toks)), h('div', { class: 'dt-row-m' }, mark(tacticNames(t) + ' · ' + t.on + ' enabled rule' + (t.on === 1 ? '' : 's') + (t.srcs.length ? ' · ' + t.srcs.map(function (s) { return s.name; }).join(', ') : ''), toks))),
+          h('div', { class: 'dt-row-r' }, right)];
+      },
+      record: function (t) {
+        var on = t.rules.filter(isOn);
+        return { rows: [['Technique', t.id + ' ' + t.name], ['Tactics', t.tactics.map(function (i) { return TACTICS[i][0] + ' ' + TACTICS[i][1]; }).join(' · ')],
+          ['Status', [h('span', { class: 'db-pill' + (t.status === 'none' ? ' s-none' : ''), style: { '--c': SCOLOR[t.status] } }, t.status === 'none' ? 'NO RULE' : t.status.toUpperCase()), ' ',
+            h('small', null, t.status === 'proven' ? 'an enabled rule fired in the last ' + win() : t.status === 'silent' ? 'rules exist, none fired in the last ' + win() : 'no enabled rule')]],
+          ['Enabled rules', num(on.length) + (on.length ? ' (' + t.fired + ' fired, ' + (on.length - t.fired) + ' silent)' : '')], ['Disabled rules', num(t.off)],
+          ['Alerts', num(t.alerts) + ' in ' + win() + (t.alerts ? ' · ' + pct(t.fps / t.alerts * 100) + ' false positives' : '')],
+          ['Last fired', dayAgo(t.lastDay)], ['Log sources', t.srcs.length ? t.srcs.map(function (s) { return s.name; }).join(', ') : '—'],
+          ['Tracked groups', [num(t.rel) + ' ', h('small', null, 'groups known to use it (demo figure)')]]],
+          rel: [t.rules.length ? ['Rules for ' + t.id + ' (' + on.length + ')', techRules(t)] : null]
+            .concat(t.tactics.map(function (i) { return ['Tactic: ' + TACTICS[i][1], tacticList(i)]; }))
+            .concat(t.srcs.map(function (s) { return ['Source: ' + s.name, recordSpec('src', s)]; })) };
+      }
+    },
+    rule: {
+      one: 'Detection rule', many: 'rules', all: function () { return D.rules; },
+      sort: function (a, b) { return b.alerts - a.alerts || a.id.localeCompare(b.id); },
+      hay: function (r) { return [r.id, r.name, r.tech.id, r.tech.name, tacticNames(r.tech), r.src.name, r.src.key, r.src.collector, r.src.ip, r.owner, r.status, r.enabled ? 'enabled' : 'disabled', r.tuned ? 'tuned' : ''].join(' ').toLowerCase(); },
+      field: { id: function (r) { return r.id; }, name: function (r) { return r.name; }, tech: function (r) { return r.tech.id + ' ' + r.tech.name; }, tactic: function (r) { return tacticNames(r.tech); },
+        source: function (r) { return r.src.name + ' ' + r.src.key; }, owner: function (r) { return r.owner; }, status: function (r) { return r.status; }, state: function (r) { return r.enabled ? 'enabled' : 'disabled'; }, collector: function (r) { return r.src.collector; } },
+      ips: function (r) { return [r.src.ip]; },
+      help: 'Words match anywhere · <code>field:value</code> (id, tech, tactic, source, owner, status, state) · <code>-word</code> excludes · collector IP or CIDR · "exact phrase"',
+      ph: 'Search… e.g. owner:cloud-de  status:noisy  tech:T1110  10.40.8.0/24  "brute force"',
+      row: function (r, toks, spec) {
+        var m = spec.metric ? spec.metric(r) : r.alerts;
+        return [h('span', { class: 'db-pill', style: { '--c': RCOLOR[r.status] } }, RLABEL[r.status]),
+          h('div', { style: { 'min-width': 0 } }, h('div', { class: 'dt-row-t' }, mark(r.name, toks)), h('div', { class: 'dt-row-m' }, mark(r.id + ' · ' + r.tech.id + ' · ' + r.src.name + ' · ' + r.owner, toks))),
+          h('div', { class: 'dt-row-r' }, r.enabled ? [h('b', null, num(m)), ' ' + (spec.metricWord || 'alerts'), h('br'), r.alerts ? pct(r.fpRate * 100) + ' FP · ' + lastFired(r.lastDay) : lastFired(r.lastDay)] : ['disabled', h('br'), r.offWhy])];
+      },
+      record: function (r) {
+        var notes = [r.tuned ? 'Tuned in the tuning sprint ' + TUNE_AGO + ' days ago' : '', r.validated ? 'Proven by a validation test ' + since(r.validated) : '', r.enabled ? '' : 'Disabled: ' + r.offWhy].filter(Boolean).join(' · ');
+        return { rows: [['Rule', r.id + ' · ' + r.name], ['Status', [h('span', { class: 'db-pill', style: { '--c': RCOLOR[r.status] } }, RLABEL[r.status]), ' ', h('small', null, r.enabled ? 'enabled' : 'disabled')]],
+          ['Technique', r.tech.id + ' ' + r.tech.name], ['Tactics', tacticNames(r.tech)], ['Log source', [r.src.name + ' ', h('small', null, r.src.collector + ' · ' + r.src.ip)]], ['Owner', r.owner],
+          ['Alerts', num(r.alerts) + ' in ' + win()], ['False positives', num(r.fps) + (r.alerts ? ' (' + pct(r.fpRate * 100) + ')' : '')], ['Last fired', dayAgo(r.lastDay)], notes ? ['Notes', notes] : null].filter(Boolean),
+          rel: [['Technique ' + r.tech.id, recordSpec('tech', r.tech)], ['Same technique', techRules(r.tech)],
+            ['Same log source', fieldList('rule', r.src.name + ' rules', 'Enabled rules that read ' + r.src.name, function (x) { return x.enabled && x.src === r.src; })],
+            ['Same owner: ' + r.owner, fieldList('rule', r.owner, 'Enabled rules owned by ' + r.owner, function (x) { return x.enabled && x.owner === r.owner; })]] };
+      }
+    },
+    src: {
+      one: 'Log source', many: 'sources', all: function () { return D.sources; },
+      sort: function (a, b) { return b.vol - a.vol; },
+      hay: function (s) { return [s.key, s.name, s.kind, s.collector, s.ip, s.silent ? 'silent' : 'live'].join(' ').toLowerCase(); },
+      field: { name: function (s) { return s.name; }, kind: function (s) { return s.kind; }, status: function (s) { return s.silent ? 'silent' : 'live'; }, collector: function (s) { return s.collector; } },
+      ips: function (s) { return [s.ip]; },
+      help: 'Words match anywhere · <code>field:value</code> (name, kind, status, collector) · <code>-word</code> excludes · collector IP or CIDR · "exact phrase"',
+      ph: 'Search… e.g. kind:network  status:silent  10.40.4.0/24',
+      row: function (s, toks) {
+        return [h('span', { class: 'db-pill', style: { '--c': s.silent ? 'var(--warn)' : 'var(--ok)' } }, s.silent ? 'SILENT' : 'LIVE'),
+          h('div', { style: { 'min-width': 0 } }, h('div', { class: 'dt-row-t' }, mark(s.name, toks)), h('div', { class: 'dt-row-m' }, mark(s.kind + ' · ' + s.collector + ' · ' + s.ip + ' · ' + s.on + ' rules', toks))),
+          h('div', { class: 'dt-row-r' }, h('b', null, compact(s.vol)), ' / day', h('br'), 'last event ' + since(s.lastEvent))];
+      },
+      record: function (s) {
+        return { rows: [['Source', s.name], ['Kind', s.kind], ['Status', [h('span', { class: 'db-pill', style: { '--c': s.silent ? 'var(--warn)' : 'var(--ok)' } }, s.silent ? 'SILENT' : 'LIVE'), ' ', h('small', null, s.silent ? 'no events for ' + dur(s.silentH) : 'events arriving')]],
+          ['Last event', since(s.lastEvent)], ['Events per day', compact(s.vol) + ' (7-day average)'], ['Collector', s.collector + ' · ' + s.ip],
+          ['Enabled rules', num(s.on) + ' (' + s.fired + ' fired in ' + win() + ')'], ['Techniques covered', num(s.techCount)], ['Alerts', num(s.alerts) + ' in ' + win()]],
+          rel: [['Rules on this source', fieldList('rule', s.name + ' rules', 'Enabled rules that read ' + s.name, function (x) { return x.enabled && x.src === s; })],
+            ['Techniques it covers', fieldList('tech', s.name + ' techniques', 'Techniques with at least one enabled rule on ' + s.name, function (t) { return t.rules.some(function (r) { return r.enabled && r.src === s; }); })],
+            ['Same collector: ' + s.collector, fieldList('src', s.collector, 'Sources forwarded through ' + s.collector + ' (' + s.ip + ')', function (x) { return x.collector === s.collector; })]] };
+      }
+    }
+  };
+
+  /* ── search: words, "phrases", -exclude, field:value, IP/CIDR ─────────── */
+  function ipNum(ip) { var p = String(ip).split('.').map(Number); return p.length === 4 && p.every(function (n) { return n >= 0 && n <= 255; }) ? ((p[0] << 24) >>> 0) + (p[1] << 16) + (p[2] << 8) + p[3] : null; }
+  function parseQuery(q) {
+    var toks = [], re = /(-?)(?:(\w+):)?("([^"]*)"|\S+)/g, m;
+    while ((m = re.exec(q))) toks.push({ neg: m[1] === '-', field: m[2] ? m[2].toLowerCase() : null, val: (m[4] != null ? m[4] : m[3]).toLowerCase() });
+    return toks.filter(function (t) { return t.val; });
+  }
+  function tokenHit(T, x, t) {
+    var ip = /^(\d+\.\d+\.\d+\.\d+)(?:\/(\d+))?$/.exec(t.val);
+    if (ip && (!t.field || t.field === 'ip')) {
+      var base = ipNum(ip[1]), bits = ip[2] != null ? +ip[2] : 32, mask = bits ? (~0 << (32 - bits)) >>> 0 : 0;
+      return T.ips(x).some(function (a) { var n = ipNum(a); return n != null && base != null && ((n & mask) >>> 0) === ((base & mask) >>> 0); });
+    }
+    if (t.field && T.field[t.field]) return String(T.field[t.field](x)).toLowerCase().indexOf(t.val) >= 0;
+    return T.hay(x).indexOf(t.val) >= 0;
+  }
+  function matches(T, x, toks) { return toks.every(function (t) { return tokenHit(T, x, t) !== t.neg; }); }
+  function mark(text, toks) {
+    // an empty word would become the regex "()" and wrap every character in an empty <mark>
+    var words = (toks || []).filter(function (t) { return t.val && !t.neg && !t.field && !/^\d+\.\d+\.\d+\.\d+/.test(t.val); }).map(function (t) { return t.val; });
+    if (!words.length) return text;
+    var re = new RegExp('(' + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'ig');
+    return String(text).split(re).map(function (part, i) { return i % 2 ? h('mark', { class: 'dt-mark' }, part) : part; });
+  }
+
+  /* ── the detail window ────────────────────────────────────────────────── */
+  var Detail = (function () {
+    var stack = [], opener = null, timer = null;
+    var dt = $('dt'), scrim = $('dtScrim'), q = $('dtQ'), body = $('dtBody'), cnt = $('dtCount');
+    function top() { return stack[stack.length - 1]; }
+    function open(spec, from) {
+      if (dt.hidden) { opener = from || document.activeElement; stack = []; clearTimeout(state.spot.timer); }
+      stack.push({ spec: spec, q: '', shown: PAGE }); show(); rotateSchedule();
+    }
+    function close() { dt.hidden = true; scrim.hidden = true; stack = []; if (opener && opener.focus) opener.focus(); spotNext(); rotateSchedule(); }
+    function back(i) { stack = stack.slice(0, i + 1); show(); }
+    function show() {
+      var f = top(), s = f.spec, T = s.type ? TYPES[s.type] : null;
+      dt.hidden = false; scrim.hidden = false;
+      $('dtTitle').textContent = s.title; $('dtKicker').textContent = s.kicker || '';
+      var crumbs = $('dtCrumbs'); crumbs.replaceChildren();
+      stack.forEach(function (x, i) {
+        if (i) crumbs.append(h('span', { 'aria-hidden': 'true' }, '›'));
+        crumbs.append(i === stack.length - 1 ? h('span', { 'aria-current': 'page' }, x.spec.crumb || x.spec.title) : h('button', { type: 'button', onclick: function () { back(i); } }, x.spec.crumb || x.spec.title));
+      });
+      q.value = f.q; q.hidden = s.kind === 'record';
+      $('dtHelp').hidden = s.kind !== 'list'; if (T) $('dtHelp').innerHTML = T.help;
+      q.placeholder = s.kind === 'groups' ? 'Filter these groups…' : T ? T.ph : '';
+      draw();
+      setTimeout(function () { (s.kind === 'record' ? $('dtClose') : q).focus(); }, 20);
+    }
+    function items(spec) { var T = TYPES[spec.type]; return T.all().filter(spec.test).sort(spec.sort || T.sort); }
+    function metricSum(spec, list) { return spec.type === 'rule' ? sum(list, spec.metric || function (r) { return r.alerts; }) : null; }
+    function draw() {
+      var f = top(), s = f.spec, toks = parseQuery(f.q);
+      body.scrollTop = 0;
+      if (s.kind === 'record') { cnt.textContent = ''; body.replaceChildren(record(s)); return; }
+      if (s.kind === 'groups') {
+        var gs = s.groups(), gq = f.q.toLowerCase();
+        var hits = gs.filter(function (g) { return !gq || (g.label + ' ' + g.sub).toLowerCase().indexOf(gq) >= 0; });
+        cnt.replaceChildren(h('b', null, num(hits.length)), ' of ' + num(gs.length) + ' rows');
+        body.replaceChildren(hits.length ? h('ul', { class: 'dt-list' }, hits.slice(0, f.shown).map(function (g, i) {
+          return h('li', { class: 'dt-grow', style: { '--c': g.c }, tabindex: 0, role: 'button', onclick: function () { open(g.open); }, onkeydown: keyGo(function () { open(g.open); }) },
+            h('span', { class: 'db-rk-i' }, i + 1), h('span', { class: 'db-rk-name' }, mark(g.label, [{ val: gq }]), g.sub ? h('small', null, g.sub) : null),
+            h('span', { class: 'db-rk-bar', 'aria-hidden': 'true' }, h('i', { style: { transform: 'scaleX(' + Math.min(1, g.w).toFixed(3) + ')' } })), h('span', { class: 'db-rk-v' }, g.v));
+        }), more(hits.length, f)) : h('div', { class: 'dt-empty' }, 'No row matches “' + f.q + '”. Try a shorter word.'));
+        return;
+      }
+      var T = TYPES[s.type], all = items(s), rows = toks.length ? all.filter(function (x) { return matches(T, x, toks); }) : all;
+      var m = metricSum(s, rows);
+      fill(cnt, h('b', null, num(rows.length)), (toks.length ? ' of ' + num(all.length) : '') + ' ' + (rows.length === 1 ? T.one.toLowerCase().replace(/^.* /, '') : T.many), m != null ? [' · ', h('b', null, num(m)), ' ' + (s.metricWord || 'alerts')] : null);
+      body.replaceChildren(rows.length ? h('ul', { class: 'dt-list' }, rows.slice(0, f.shown).map(function (x) {
+        var spec = recordSpec(s.type, x);
+        return h('li', { class: 'dt-row', tabindex: 0, role: 'button', onclick: function () { open(spec); }, onkeydown: keyGo(function () { open(spec); }) }, T.row(x, toks, s));
+      }), more(rows.length, f)) : h('div', { class: 'dt-empty' }, 'Nothing matches “' + f.q + '”. Try fewer words, or remove a field: filter.'));
+    }
+    function more(total, f) { return total > f.shown ? h('button', { class: 'dt-more', type: 'button', onclick: function () { f.shown += PAGE; draw(); } }, 'Show ' + Math.min(PAGE, total - f.shown) + ' more') : null; }
+    function keyGo(fn) { return function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } }; }
+    function record(s) {
+      var r = TYPES[s.type].record(s.rec);
+      return h('div', null,
+        h('dl', { class: 'dt-rec' }, r.rows.map(function (kv) { return [h('dt', null, kv[0]), h('dd', null, kv[1])]; })),
+        h('div', { class: 'dt-rel' }, r.rel.filter(Boolean).map(function (x) { return h('button', { type: 'button', onclick: function () { open(x[1]); } }, x[0]); })));
+    }
+    q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { var f = top(); if (!f) return; f.q = q.value.trim(); f.shown = PAGE; draw(); }, 220); });
+    $('dtClose').addEventListener('click', close);
+    scrim.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) {
+      if (dt.hidden) return;
+      if (e.key === 'Escape') { e.preventDefault(); if (stack.length > 1 && document.activeElement !== q) back(stack.length - 2); else close(); }
+      if (e.key === 'Tab') { // keep focus inside the window
+        var fs = Array.prototype.filter.call(dt.querySelectorAll('button, input, [tabindex="0"]'), function (el) { return !el.hidden && el.offsetParent !== null; });
+        if (!fs.length) return;
+        var first = fs[0], last = fs[fs.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    return { open: open, close: close, isOpen: function () { return !dt.hidden; }, count: function (spec) { return items(spec).length; }, sum: function (spec) { return metricSum(spec, items(spec)); } };
+  })();
+
+  /* ── data loop: poll, demo stream, pause while hidden ─────────────────── */
+  function load() {
+    state.now = Date.now();
+    if (!D.rules.length) { var g = DEMO.generate(state.now); D.techs = g.techs; D.rules = g.rules; D.sources = g.sources; }
+    else {
+      var news = DEMO.tick(D, state.ticks++, state.now);
+      if (news) state.news = { tech: news.tech, rule: news.rule, until: Date.now() + SPOT_MS * 2 };
+    }
+    derive();
+    render();
+    if (state.news && state.news.until > Date.now()) { var i = news ? news.tech.tactics[0] : state.spot.i; spotTo(i); clearTimeout(state.spot.timer); if (!still() && !Detail.isOpen()) state.spot.timer = setTimeout(spotNext, SPOT_MS * 2); }
+  }
+  function setRange(r) { if (r === state.range) return; state.range = r; try { localStorage.setItem('dc.range', r); } catch (e) { /* ignore */ } state.laneSeen = null; derive(); render(); }
+  function schedule() {
+    clearInterval(state.timers.poll);
+    if (document.hidden) return;
+    state.timers.poll = setInterval(load, POLL_MS);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { clearInterval(state.timers.poll); clearTimeout(state.spot.timer); rotateSchedule(); return; }
+    load(); schedule(); spotNext(); rotateSchedule();
+  });
+  var resizeT = null;
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { [R.r1, R.r2, R.r3, R.wlList].forEach(fitRows); }, 150); });
+
+  /* self-test: every card number must equal the size (or sum) of the list it opens */
+  window.Board = {
+    selfTest: function () {
+      if (!D.rules.length) return ['no data loaded yet'];
+      var bad = [];
+      function eq(label, shown, detail) { if (Number(shown) !== Number(detail)) bad.push(label + ': card ' + shown + ' vs detail ' + detail); }
+      eq('hero proven', R.heroBig.dataset.proven, Detail.count(listSpec('proven')));
+      eq('hero total', R.heroBig.dataset.total, Detail.count(listSpec('all')));
+      eq('hero parts', sum(STATUSES, function (s) { return Number(R.chips[s].b.dataset.count); }), Detail.count(listSpec('all')));
+      eq('hero chip silent', R.chips.silent.b.dataset.count, Detail.count(listSpec('silent')));
+      eq('hero chip none', R.chips.none.b.dataset.count, Detail.count(listSpec('blind')));
+      Object.keys(R.tiles).forEach(function (k) { eq('tile ' + k, R.tiles[k].v.dataset.count, Detail.count(listSpec(k))); });
+      R.lanes.forEach(function (L) {
+        STATUSES.forEach(function (s) { eq('lane ' + TACTICS[L.i][0] + ' ' + s, L.cnt[s].dataset.n, Detail.count(tacticList(L.i, s))); });
+        eq('lane ' + TACTICS[L.i][0] + ' total', L.c.total, Detail.count(tacticList(L.i)));
+      });
+      WATCH.forEach(function (w, i) { eq('watch ' + w.key, R.wlTab[i].b.dataset.count, Detail.count(listSpec(w.view))); });
+      var foot = R.wlList.querySelector('.wl-foot');
+      if (foot) eq('watch live sources', foot.dataset.n, Detail.count(WATCH[1].foot(count('quietSrc'))[1]));
+      eq('trend alerts', R.tlLegend.dataset.alerts, Detail.sum(listSpec('firing')));
+      eq('trend false positives', R.tlLegend.dataset.fps, Detail.sum(listSpec('falsepos')));
+      var techs = D.techs.filter(function (t) { return t.alerts > 0; }).sort(byAlerts);
+      Array.prototype.forEach.call(R.r1.children, function (li, i) { eq('rank technique ' + (i + 1), li.dataset.n, Detail.sum(techRules(techs[i]))); });
+      return bad.length ? bad : 'ok: every card equals its detail';
+    },
+    open: function (view, q) { if (!VIEWS[view]) return; Detail.open(listSpec(view)); if (q) { var el = $('dtQ'); el.value = q; el.dispatchEvent(new Event('input')); } },
+    summary: function () { var c = statusCounts(D.techs); return { proven: c.proven, silent: c.silent, none: c.none, rules: D.rules.length, enabled: count('enabled'), quiet: count('quiet'), noisy: count('noisy'), alerts: sum(D.alerts, Number), fps: sum(D.fps, Number) }; }
+  };
+
+  build();
+  load();
+  schedule();
+  /* deep link for demos and screenshots: #open=blind&q=tactic:defense */
+  (function () {
+    var m = /^#open=(\w+)(?:&q=(.*))?$/.exec(location.hash);
+    if (m) window.Board.open(m[1], m[2] ? decodeURIComponent(m[2]) : '');
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard Deteksi (flat fixture)</title>
+<!-- Eval fixture: correct but flat. No motion, a red "blind spot" colour, a plain table. -->
+<style>
+body { margin: 0; background: #0b1220; color: #dde6f0; font: 14px system-ui, sans-serif; padding: 16px; }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.kpi { background: #111a2b; border-radius: 10px; padding: 14px; }
+.kpi b { display: block; font-size: 32px; }
+.blind { color: #e53935; }
+table { width: 100%; margin-top: 16px; border-collapse: collapse; background: #111a2b; }
+td, th { padding: 8px 10px; border-bottom: 1px solid #1d2940; text-align: left; }
+</style>
+</head>
+<body>
+<h2>Cakupan Deteksi</h2>
+<div class="kpis">
+  <div class="kpi">Cakupan teknik<b>62%</b></div>
+  <div class="kpi">Rule aktif<b>418</b></div>
+  <div class="kpi">Teknik terbukti<b>57</b></div>
+  <div class="kpi blind">Blind spot<b>23</b></div>
+</div>
+<table>
+  <tr><th>Taktik</th><th>Teknik</th><th>Terbukti</th><th>Blind spot</th></tr>
+  <tr><td>Initial access</td><td>9</td><td>6</td><td class="blind">1</td></tr>
+  <tr><td>Execution</td><td>14</td><td>9</td><td class="blind">3</td></tr>
+  <tr><td>Persistence</td><td>19</td><td>8</td><td class="blind">6</td></tr>
+  <tr><td>Credential access</td><td>17</td><td>11</td><td class="blind">4</td></tr>
+  <tr><td>Lateral movement</td><td>9</td><td>5</td><td class="blind">2</td></tr>
+  <tr><td>Exfiltration</td><td>9</td><td>3</td><td class="blind">5</td></tr>
+</table>
+</body>
+</html>

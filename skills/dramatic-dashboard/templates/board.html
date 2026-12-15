@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Northwind Ops · Incident Watch</title>
+<!--
+  dramatic-dashboard starter board. One self-contained file: no build, no network.
+  Everything here follows the skill's contract:
+    one screen on a landscape display (stacks and scrolls below 1100 px)
+    one hero, KPI tiles, panels chosen for the data (treemap, lines, stages, bars, feed)
+    calm motion: entrance once, slow ambient loops, data-driven spotlight, count-up
+    no neon: flat accents, black depth shadows only, highlight = frame, not glow
+    every number opens a searchable detail window; every result opens its record
+    reduced motion and hidden tabs respected
+  Replace DEMO.generate() with your data source; keep the VIEWS predicates as the
+  single source of truth for card numbers AND detail lists.
+-->
+<style>
+:root {
+  --bg: #060d18; --bg-2: #0a1424;
+  --panel: rgba(10, 19, 33, .88);
+  --line: rgba(120, 170, 220, .14); --line-2: rgba(120, 170, 220, .26);
+  --text: #e6f0fa; --dim: #8195aa; --faint: #56697d;
+  --ok: #2fe6a6; --in: #22d3ee; --vi: #a78bfa;
+  --p1: #ff4d5e; --p2: #ff7a1a; --p3: #f5b13a; --p4: #5b8def;
+  --hud: 'Chakra Petch', 'DIN Alternate', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --ui: Inter, 'SF Pro Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --gap: clamp(8px, 1.1vh, 14px);
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: radial-gradient(120% 90% at 50% 0%, var(--bg-2), var(--bg) 60%); color: var(--text); font: 400 14px/1.4 var(--ui); }
+body::after { /* slow aurora: depth, not decoration */
+  content: ''; position: fixed; inset: -15%; z-index: -1; pointer-events: none;
+  background: radial-gradient(36% 30% at 20% 32%, rgba(167, 139, 250, .05), transparent 70%), radial-gradient(34% 30% at 80% 70%, rgba(34, 211, 238, .06), transparent 70%);
+  animation: db-aurora 36s ease-in-out infinite alternate;
+}
+button { font: inherit; color: inherit; }
+.db-app { display: flex; flex-direction: column; gap: var(--gap); padding: clamp(8px, 1.3vh, 16px) clamp(10px, 1.2vw, 22px); min-height: 100vh; }
+
+/* ── head ─────────────────────────────────────────────────────────────── */
+.db-head { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.db-head h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 clamp(.9rem, 1.9vh, 1.15rem)/1.2 var(--hud); letter-spacing: .14em; text-transform: uppercase; }
+.db-zone { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--in); }
+.db-zone::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--in); animation: db-ping 2s ease-out infinite; }
+.db-src { font: 500 .74rem/1.3 var(--mono); color: var(--dim); }
+.db-demo { font: 600 .62rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--p3); padding: 4px 7px; border-radius: 5px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p3) 45%, transparent); }
+.db-stamp { margin-left: auto; font: 500 .72rem/1.3 var(--mono); color: var(--faint); white-space: nowrap; }
+.db-refresh { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; }
+.db-refresh i { display: block; height: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, rgba(34, 211, 238, .12), var(--in)); }
+.db-refresh.is-run i { animation: db-fill var(--poll, 30s) linear both; }
+.db-chips { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+.db-chip { font: 600 .66rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); background: none; border: 0; border-radius: 999px; padding: 6px 11px; cursor: pointer; }
+.db-chip:hover { color: var(--text); }
+.db-chip.active { color: var(--text); background: rgba(34, 211, 238, .14); box-shadow: inset 0 0 0 1px rgba(34, 211, 238, .35); }
+
+/* ── board grid ───────────────────────────────────────────────────────── */
+.db-board { display: grid; gap: var(--gap); grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-areas:
+    'gg gg gg gg gg gg gg gg gg gg gg gg'
+    'am am am am am tl tl tl tl fd fd fd'
+    'st st st st st st st st st st st st'
+    'r1 r1 r1 r1 r2 r2 r2 r2 r3 r3 r3 r3'; }
+.db-panel { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: clamp(8px, 1.2vh, 14px) clamp(12px, 1vw, 16px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.db-ph { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: clamp(4px, .8vh, 10px); min-width: 0; }
+.db-ph h2 { margin: 0; font: 600 clamp(.74rem, 1.45vh, .9rem)/1.3 var(--ui); white-space: nowrap; }
+.db-ph-r { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.db-ph small { font: 500 clamp(.6rem, 1.12vh, .74rem)/1.3 var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.db-more { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .02); color: var(--dim); font: 600 .64rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; transition: color .2s ease, border-color .2s ease, background-color .2s ease; }
+.db-panel:hover .db-more, .db-more:hover { color: var(--text); border-color: rgba(34, 211, 238, .45); background: rgba(34, 211, 238, .1); }
+.db-chev { width: 12px; height: 12px; transition: transform .2s ease; }
+.db-panel:hover .db-more .db-chev { transform: translateX(2px); }
+
+/* every card opens its details */
+.is-click { cursor: pointer; transition: border-color .25s ease, box-shadow .3s ease, transform .25s ease, background-color .25s ease; }
+.db-panel.is-click:hover, .db-tile.is-click:hover, .db-hero.is-click:hover { border-color: var(--line-2); box-shadow: 0 14px 30px -24px rgba(0, 0, 0, .9); }
+.db-tile.is-click:hover, .db-hero.is-click:hover { transform: translateY(-1px); }
+.db-go { position: absolute; top: 9px; right: 9px; z-index: 2; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--dim); background: rgba(255, 255, 255, .04); opacity: 0; transform: translateX(-3px); transition: opacity .2s ease, transform .2s ease; pointer-events: none; }
+.db-go .db-chev { width: 11px; height: 11px; }
+.is-click:hover > .db-go, .is-click:focus-visible > .db-go { opacity: 1; transform: none; color: var(--text); }
+.is-click:focus-visible, .db-chip:focus-visible, .db-more:focus-visible, .dt :focus-visible { outline: 2px solid var(--in); outline-offset: 1px; }
+
+/* ── hero + tiles ─────────────────────────────────────────────────────── */
+.db-gauges { grid-area: gg; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--gap); }
+.db-hero { --c: var(--in); position: relative; overflow: hidden; display: flex; align-items: center; gap: clamp(10px, 1.2vw, 22px); min-width: 0; padding: clamp(8px, 1.3vh, 16px) clamp(12px, 1.2vw, 22px); border-radius: 16px; background: var(--panel); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03), 0 24px 60px -30px rgba(0, 0, 0, .9); }
+.db-hero.tone-p1 { --c: var(--p1); } .db-hero.tone-p2 { --c: var(--p2); }
+.db-hero::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px; background: var(--c); }
+.db-hero::after { content: ''; position: absolute; inset: -40% -20% auto auto; width: 70%; height: 180%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 7%, transparent), transparent 70%); }
+.db-ring { position: relative; z-index: 1; flex: none; width: clamp(58px, 10vh, 112px); height: auto; overflow: visible; }
+.db-ring-track { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 10; }
+.db-ring-seg { fill: none; stroke-width: 10; transition: stroke-dasharray 1s var(--ease-out), stroke-dashoffset 1s var(--ease-out); }
+.db-ring-halo { fill: none; stroke: var(--c); stroke-width: 1; stroke-dasharray: 2 7; opacity: .2; transform-box: view-box; transform-origin: 60px 60px; animation: db-spin 60s linear infinite reverse; }
+.db-orbit { transform-box: view-box; transform-origin: 60px 60px; animation: db-spin 7s linear infinite; }
+.db-orbit circle { fill: var(--c); }
+.db-hero-text { position: relative; z-index: 1; min-width: 0; }
+.db-k { font: 600 clamp(.58rem, 1.1vh, .72rem)/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.db-big { display: block; margin: clamp(2px, .4vh, 6px) 0; font: 700 clamp(1.8rem, min(6.4vh, 3.6vw), 4.2rem)/1 var(--hud); letter-spacing: .02em; color: var(--c); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-hero-sub { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: clamp(.64rem, 1.25vh, .82rem); color: var(--dim); }
+.db-pchip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); }
+.db-pchip i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+.db-pchip b { color: var(--text); font-weight: 600; }
+.db-sheen { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.db-sheen::before { content: ''; position: absolute; top: -30%; bottom: -30%; left: 0; width: 32%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .03) 50%, transparent); transform: translateX(-130%) skewX(-14deg); animation: db-sheen 9s ease-in-out infinite 1.6s; }
+.db-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gap); min-width: 0; }
+.db-tile { --c: var(--line-2); position: relative; min-width: 0; display: flex; flex-direction: column; padding: clamp(7px, 1.2vh, 14px) clamp(9px, .9vw, 15px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.db-tile::before { content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 2px; border-radius: 2px; background: var(--c); }
+.tone-p1 { --c: var(--p1); } .tone-p2 { --c: var(--p2); } .tone-p3 { --c: var(--p3); } .tone-p4 { --c: var(--p4); }
+.tone-in { --c: var(--in); } .tone-vi { --c: var(--vi); } .tone-ok { --c: var(--ok); }
+.db-tile-k { display: flex; align-items: center; gap: 7px; font: 600 clamp(.56rem, 1.08vh, .7rem)/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-tile-v { margin: clamp(2px, .5vh, 6px) 0 clamp(2px, .4vh, 4px); font: 700 clamp(1.35rem, 4.3vh, 2.9rem)/1.05 var(--hud); color: var(--c); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-tile-s { font-size: clamp(.6rem, 1.12vh, .74rem); line-height: 1.35; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-tile-s b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+.db-tile-bar { position: relative; margin-top: auto; padding-top: 6px; height: 4px; }
+.db-tile-bar::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, .06); }
+.db-tile-bar i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 3px; background: var(--c); transform: scaleX(0); transform-origin: left; transition: transform 1.2s var(--ease-out); }
+.db-beat { position: relative; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.db-beat::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--c); animation: db-ping 1.6s ease-out infinite; }
+
+/* ── treemap ──────────────────────────────────────────────────────────── */
+.db-map { grid-area: am; }
+.db-tm-body { position: relative; flex: 1 1 auto; min-height: 200px; }
+.db-tm-tile { --c: var(--p4); --fs: 18px; position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 9px 9px; overflow: hidden; text-align: left; cursor: pointer; color: var(--text); border-radius: 8px; border: 1px solid color-mix(in srgb, var(--c) 30%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 15%, #0c1524), color-mix(in srgb, var(--c) 8%, #0a121f)); transition: background-color .25s ease, border-color .25s ease; }
+.db-tm-tile:hover, .db-tm-tile:focus-visible, .db-tm-tile.is-spot { z-index: 2; border-color: color-mix(in srgb, var(--c) 85%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 23%, #0c1524), color-mix(in srgb, var(--c) 12%, #0a121f)); }
+.db-tm-name { max-width: 100%; font-size: clamp(.6rem, 1.15vh, .78rem); font-weight: 600; line-height: 1.25; color: rgba(230, 240, 250, .92); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-tm-n { font: 700 var(--fs)/1 var(--hud); color: color-mix(in srgb, var(--c) 55%, #fff); font-variant-numeric: tabular-nums; }
+.db-tm-mix { position: absolute; left: 9px; right: 9px; bottom: 5px; height: 3px; display: flex; gap: 1px; border-radius: 2px; overflow: hidden; }
+.db-tm-tile.is-small { padding: 4px 6px 7px; justify-content: center; }
+.db-tm-tile.is-small .db-tm-name { -webkit-line-clamp: 1; font-size: .58rem; }
+.db-tm-tile.is-tiny .db-tm-name { display: none; }
+.db-tm-tile.is-rest { border-style: dashed; background: repeating-linear-gradient(135deg, rgba(129, 149, 170, .07) 0 6px, transparent 6px 12px), rgba(10, 19, 33, .8); }
+.db-tm-cap { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-height: 1.5em; margin-top: 6px; font-size: clamp(.62rem, 1.18vh, .78rem); color: var(--dim); }
+.db-tm-cap b { color: var(--text); font-family: var(--hud); font-size: 1.1em; }
+
+/* ── timeline ─────────────────────────────────────────────────────────── */
+.db-trend { grid-area: tl; }
+.db-legend { flex: none; display: flex; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 4px; font: 600 clamp(.58rem, 1.08vh, .7rem)/1.3 var(--mono); color: var(--dim); }
+.db-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.db-legend i { width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
+.db-legend b { color: var(--text); }
+.db-tl-body { position: relative; flex: 1 1 auto; min-height: 130px; overflow: hidden; cursor: pointer; }
+.db-tl-body::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 7%; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(34, 211, 238, .08), transparent); animation: db-scan 7s linear infinite; }
+.db-tl-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.db-tl-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }
+.db-tl-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.db-tl-y { position: absolute; left: 2px; font: 500 .6rem/1 var(--mono); color: var(--faint); pointer-events: none; transform: translateY(2px); }
+.db-tl-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(230, 240, 250, .45); pointer-events: none; }
+.db-tl-tip { position: absolute; top: 4px; z-index: 2; min-width: 120px; padding: 6px 8px; border-radius: 8px; background: rgba(6, 12, 22, .95); border: 1px solid var(--line-2); font: 500 .7rem/1.45 var(--mono); color: var(--dim); pointer-events: none; box-shadow: 0 10px 30px -10px #000; }
+.db-tl-tip b { color: var(--text); }
+.db-tl-x { flex: none; display: flex; justify-content: space-between; margin-top: 4px; font: 500 .62rem/1.2 var(--mono); color: var(--faint); }
+
+/* ── live feed ────────────────────────────────────────────────────────── */
+.db-feedp { grid-area: fd; }
+.db-live { display: inline-flex; align-items: center; gap: 6px; font: 700 .64rem/1 var(--mono); letter-spacing: .14em; color: var(--in); }
+.db-live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--in); animation: db-blink 1.2s steps(2, start) infinite; }
+.db-feed { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; -webkit-mask-image: linear-gradient(180deg, #000 82%, transparent); mask-image: linear-gradient(180deg, #000 82%, transparent); }
+.db-fi { --c: var(--p4); position: relative; flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: clamp(3px, .6vh, 6px) 6px clamp(3px, .6vh, 6px) 8px; border-radius: 8px; cursor: pointer; transition: background-color .3s ease; }
+.db-fi::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--c); opacity: .75; }
+.db-fi:hover { background: rgba(255, 255, 255, .04); }
+.db-fi.is-new { animation: db-in .7s var(--ease-out) both, db-flash 2.4s ease-out .2s; }
+.db-fi-t { font-size: clamp(.64rem, 1.22vh, .8rem); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-fi-m { display: flex; gap: 8px; font: 500 clamp(.56rem, 1.02vh, .68rem)/1.4 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; }
+.db-fi-r { font: 500 clamp(.56rem, 1vh, .66rem)/1.2 var(--mono); color: var(--dim); white-space: nowrap; text-align: right; }
+.db-pill { --c: var(--p4); flex: none; display: inline-grid; place-items: center; min-width: 26px; padding: 2px 5px; border-radius: 5px; font: 700 .64rem/1 var(--mono); color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); }
+
+/* ── stages strip ─────────────────────────────────────────────────────── */
+.db-stages { grid-area: st; padding-bottom: clamp(6px, .9vh, 10px); }
+.db-st-row { position: relative; display: grid; grid-template-columns: repeat(var(--n, 13), minmax(0, 1fr)); align-items: start; column-gap: 4px; }
+.db-st-line { position: absolute; left: calc(50% / var(--n, 13)); right: calc(50% / var(--n, 13)); top: calc(clamp(.7rem, 1.6vh, 1rem) + 13px); height: 2px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.db-st-line i { position: absolute; top: 0; bottom: 0; width: 12%; background: linear-gradient(90deg, transparent, rgba(34, 211, 238, .6), transparent); animation: db-run 5s cubic-bezier(.45, 0, .55, 1) infinite; }
+.db-st { --heat: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; text-align: center; border-radius: 8px; padding: 2px 0; }
+.db-st-n { font: 700 clamp(.7rem, 1.6vh, 1rem)/1 var(--hud); color: var(--faint); font-variant-numeric: tabular-nums; }
+.db-st-node { position: relative; z-index: 1; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: #0a1321; border: 1.5px solid var(--line-2); }
+.db-st-node i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.db-st.is-hot .db-st-n { color: color-mix(in srgb, var(--p2) calc(30% + var(--heat) * 70%), var(--p3)); }
+.db-st.is-hot .db-st-node { border-color: var(--p2); box-shadow: 0 0 0 calc(2px + var(--heat) * 2px) rgba(255, 122, 26, .14); animation: db-pulse calc(3.2s - var(--heat) * 1.2s) ease-in-out infinite; }
+.db-st.is-hot .db-st-node i { background: var(--p2); }
+.db-st-l { font-size: clamp(.52rem, min(1vh, .62vw), .68rem); line-height: 1.2; color: var(--faint); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-st.is-hot .db-st-l { color: var(--text); }
+.db-st:hover .db-st-l { color: var(--in); }
+
+/* ── rankings ─────────────────────────────────────────────────────────── */
+.db-r1 { grid-area: r1; } .db-r2 { grid-area: r2; } .db-r3 { grid-area: r3; }
+.db-rank > [hidden] { display: none; }
+.db-rank { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.db-rk { --c: var(--p4); --w: 0; flex: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(40px, .7fr) 44px; align-items: center; column-gap: 8px; padding: clamp(2px, .45vh, 5px) 4px; border-radius: 7px; cursor: pointer; transition: background-color .3s ease; }
+.db-rk:hover { background: rgba(255, 255, 255, .04); }
+.db-rk-i { font: 600 .62rem/1 var(--mono); color: var(--faint); text-align: right; }
+.db-rk-name { min-width: 0; font-size: clamp(.62rem, 1.18vh, .78rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-rk-name small { margin-left: 6px; font: 500 .82em var(--mono); color: var(--faint); }
+.db-rk-bar { position: relative; height: clamp(6px, 1vh, 9px); border-radius: 5px; background: rgba(255, 255, 255, .05); overflow: hidden; }
+.db-rk-bar i { position: absolute; inset: 0; border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, transparent), color-mix(in srgb, var(--c) 85%, transparent)); transform: scaleX(var(--w)); transform-origin: left; transition: transform 1s var(--ease-out); }
+.db-rk-v { font: 700 clamp(.72rem, 1.6vh, 1rem)/1 var(--hud); text-align: right; font-variant-numeric: tabular-nums; }
+.db-none { color: var(--dim); font-size: .8rem; padding: 6px 2px; list-style: none; }
+
+/* ── entering (first view of a range only) ────────────────────────────── */
+.db-board.is-enter .db-hero, .db-board.is-enter .db-panel { animation: db-rise .75s var(--ease-out) both; }
+.db-board.is-enter .db-panel { animation-delay: .2s; }
+.db-board.is-enter .db-tile { animation: db-rise .7s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.db-board.is-enter .db-tm-tile { animation: db-grow .7s var(--ease-out) both; animation-delay: calc(.3s + var(--i, 0) * 60ms); }
+.db-board.is-enter .db-tl-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: db-draw 1.6s cubic-bezier(.4, 0, .2, 1) .5s both; }
+.db-board.is-enter .db-tl-area { animation: db-fade 1.2s ease 1s both; }
+.db-board.is-enter .db-fi, .db-board.is-enter .db-rk { animation: db-in .5s ease-out both; animation-delay: calc(.35s + var(--i, 0) * 45ms); }
+.db-board.is-enter .db-st { animation: db-rise .5s ease-out both; animation-delay: calc(.3s + var(--i, 0) * 35ms); }
+
+@keyframes db-rise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes db-grow { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+@keyframes db-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+@keyframes db-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes db-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes db-draw { to { stroke-dashoffset: 0; } }
+@keyframes db-spin { to { transform: rotate(360deg); } }
+@keyframes db-ping { 0% { transform: scale(1); opacity: .85; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+@keyframes db-sheen { 0% { transform: translateX(-130%) skewX(-14deg); } 30%, 100% { transform: translateX(420%) skewX(-14deg); } }
+@keyframes db-scan { from { transform: translateX(-100%); } to { transform: translateX(1430%); } }
+@keyframes db-run { from { left: -12%; } to { left: 100%; } }
+@keyframes db-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes db-blink { to { visibility: hidden; } }
+@keyframes db-flash { from { background: color-mix(in srgb, var(--c) 28%, transparent); box-shadow: inset 0 0 0 1px var(--c); } to { background: transparent; box-shadow: inset 0 0 0 1px transparent; } }
+@keyframes db-aurora { from { transform: translate(-4%, -3%) scale(1); } to { transform: translate(4%, 3%) scale(1.08); } }
+
+/* ── detail window ────────────────────────────────────────────────────── */
+.dt-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(2, 6, 12, .62); }
+.dt { position: fixed; z-index: 41; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(980px, calc(100vw - 32px)); height: min(84vh, 760px); display: flex; flex-direction: column; border-radius: 16px; background: #0a1322; border: 1px solid var(--line-2); box-shadow: 0 40px 90px -30px #000; overflow: hidden; animation: db-pop .22s var(--ease-out); }
+@keyframes db-pop { from { opacity: 0; transform: translate(-50%, -48%) scale(.985); } }
+.dt[hidden], .dt-scrim[hidden] { display: none; }
+.dt-head { position: relative; flex: none; padding: 14px 52px 10px 18px; border-bottom: 1px solid var(--line); }
+.dt-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; font: 600 .66rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.dt-crumbs button { background: none; border: 0; padding: 2px 4px; border-radius: 4px; color: var(--dim); cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.dt-crumbs button:hover { color: var(--text); }
+.dt-crumbs [aria-current] { color: var(--text); padding: 2px 4px; }
+.dt h2 { margin: 0; font: 700 1.15rem/1.25 var(--ui); }
+.dt-kicker { margin: 3px 0 0; color: var(--dim); font-size: .8rem; }
+.dt-x { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--dim); cursor: pointer; font-size: 1.1rem; line-height: 1; }
+.dt-x:hover { color: var(--text); border-color: var(--line-2); }
+.dt-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+.dt-q { flex: 1 1 320px; min-width: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .03); color: var(--text); font: 500 .86rem/1.2 var(--mono); }
+.dt-q::placeholder { color: var(--faint); }
+.dt-count { font: 600 .74rem/1.2 var(--mono); color: var(--dim); white-space: nowrap; }
+.dt-count b { color: var(--text); font-family: var(--hud); font-size: 1.1rem; }
+.dt-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 10px 14px; }
+.dt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dt-row { --c: var(--p4); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.dt-row:hover { background: rgba(255, 255, 255, .04); }
+.dt-row-t { font-weight: 600; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-row-m { font: 500 .72rem/1.4 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-row-r { font: 500 .72rem/1.3 var(--mono); color: var(--dim); text-align: right; white-space: nowrap; }
+.dt-grow { --c: var(--in); --w: 0; display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(80px, .6fr) 64px; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.dt-grow:hover { background: rgba(255, 255, 255, .04); }
+.dt-mark { background: rgba(34, 211, 238, .22); color: var(--text); border-radius: 3px; padding: 0 1px; }
+.dt-more { display: block; margin: 10px auto 0; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: none; color: var(--dim); cursor: pointer; font: 600 .7rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dt-more:hover { color: var(--text); }
+.dt-empty { padding: 26px 10px; text-align: center; color: var(--dim); }
+.dt-rec { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; padding: 10px 8px; font-size: .86rem; }
+.dt-rec dt { color: var(--dim); font: 600 .7rem/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dt-rec dd { margin: 0; }
+.dt-rel { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+.dt-rel button { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .02); color: var(--text); cursor: pointer; font: 500 .74rem/1 var(--mono); }
+.dt-rel button:hover { border-color: rgba(34, 211, 238, .5); }
+.dt-help { padding: 0 18px 8px; font: 500 .66rem/1.5 var(--mono); color: var(--faint); }
+.dt-help code { color: var(--dim); }
+
+/* ── one screen on a wide landscape display ───────────────────────────── */
+@media (min-width: 1100px) and (min-height: 600px) and (orientation: landscape) {
+  body { height: 100vh; height: 100dvh; overflow: hidden; }
+  .db-app { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  .db-board { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1.5fr) auto minmax(0, 1fr); }
+  .db-tm-body, .db-tl-body { min-height: 0; }
+}
+@media (max-width: 1100px) {
+  .db-board { grid-template-areas: 'gg gg gg gg gg gg gg gg gg gg gg gg' 'am am am am am am am am am am am am' 'tl tl tl tl tl tl fd fd fd fd fd fd' 'st st st st st st st st st st st st' 'r1 r1 r1 r1 r1 r1 r1 r1 r1 r1 r1 r1' 'r2 r2 r2 r2 r2 r2 r3 r3 r3 r3 r3 r3'; }
+  .db-gauges { grid-template-columns: 1fr; }
+  .db-tm-body { min-height: 300px; }
+  .db-feed { max-height: 360px; }
+}
+@media (max-width: 700px) {
+  .db-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'gg' 'am' 'tl' 'fd' 'st' 'r1' 'r2' 'r3'; }
+  .db-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .db-tl-body { min-height: 170px; }
+  .db-st-row { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 10px; }
+  .db-st-line { display: none; }
+  .db-stamp { margin-left: 0; }
+  .dt { width: 100vw; height: 100dvh; border-radius: 0; }
+  .dt-grow { grid-template-columns: 24px minmax(0, 1fr) 56px; }
+  .dt-grow .db-rk-bar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .db-sheen, .db-tl-body::after, .db-st-line i { display: none; }
+  .db-refresh i { transform: scaleX(1); opacity: .35; }
+}
+</style>
+</head>
+<body>
+<div class="db-app">
+  <header class="db-head">
+    <h1><span class="db-zone" aria-hidden="true"></span>Incident watch</h1>
+    <span class="db-src">Northwind Ops · all sites</span>
+    <span class="db-demo" title="Numbers are generated in the page">Demo data</span>
+    <div class="db-chips" role="group" aria-label="Time range" id="ranges"></div>
+    <span class="db-stamp" id="stamp" aria-live="off"></span>
+    <div class="db-refresh" id="refresh" aria-hidden="true"><i></i></div>
+  </header>
+  <main class="db-board" id="board" aria-label="Incident dashboard"></main>
+</div>
+
+<div class="dt-scrim" id="dtScrim" hidden></div>
+<section class="dt" id="dt" role="dialog" aria-modal="true" aria-labelledby="dtTitle" hidden>
+  <header class="dt-head">
+    <nav class="dt-crumbs" id="dtCrumbs" aria-label="Detail trail"></nav>
+    <h2 id="dtTitle"></h2>
+    <p class="dt-kicker" id="dtKicker"></p>
+    <button class="dt-x" id="dtClose" type="button" aria-label="Close details" title="Close (Esc)">&times;</button>
+  </header>
+  <div class="dt-tools">
+    <input class="dt-q" id="dtQ" type="search" autocomplete="off" spellcheck="false" aria-label="Search these details" placeholder='Search… e.g. host:db-core  p:1  203.0.113.0/24  -resolved  "brute force"'>
+    <span class="dt-count" id="dtCount" aria-live="polite"></span>
+  </div>
+  <div class="dt-help" id="dtHelp">Words match from their start · <code>field:value</code> (p, host, ip, type, stage, status) · <code>-word</code> excludes · IP or CIDR · "exact phrase"</div>
+  <div class="dt-body" id="dtBody"></div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── settings ─────────────────────────────────────────────────────────── */
+  var POLL_MS = 30000;      // data refresh; the header line runs for exactly this long
+  var SPOT_MS = 3400;       // spotlight step over the biggest treemap tiles
+  // demo only: new incidents arrive at the same hourly rate the history was generated with
+  var ENTER_MS = 2600;      // entrance choreography length; never replayed on refresh
+  var PAGE = 60;            // detail rows per page
+  var RANGES = [['24h', '24 h', 24 * 3600e3], ['7d', '7 days', 7 * 86400e3], ['30d', '30 days', 30 * 86400e3]];
+  var PRIOS = [1, 2, 3, 4];
+  var SLA_H = { 1: 4, 2: 8, 3: 24, 4: 72 };
+  var STAGES = ['Reconnaissance', 'Initial access', 'Execution', 'Persistence', 'Privilege escalation', 'Defense evasion', 'Credential access', 'Discovery', 'Lateral movement', 'Collection', 'Command & control', 'Exfiltration', 'Impact'];
+  var REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function still() { return Boolean(REDUCED && REDUCED.matches); }
+
+  /* ── demo data (replace with your API) ────────────────────────────────── */
+  function DEMO_RATE(hour) { return 9 + (hour >= 8 && hour <= 18 ? 6 : 0); }   // incidents per hour
+  var DEMO = (function () {
+    var TYPES = [
+      ['SSH brute force', 'T1110', 6, 'ext', 30], ['Password spraying on webmail', 'T1110.003', 6, 'ext', 22],
+      ['Active scanning from internet', 'T1595', 0, 'ext', 40], ['Web exploit attempt (SQLi)', 'T1190', 1, 'ext', 18],
+      ['Path traversal probe', 'T1190', 1, 'ext', 12], ['Suspicious PowerShell', 'T1059.001', 2, 'int', 7],
+      ['Malware detected', 'T1204', 2, 'int', 6], ['New service installed', 'T1543.003', 3, 'int', 5],
+      ['Sudo privilege escalation', 'T1548.003', 4, 'int', 3], ['Security log cleared', 'T1070.001', 5, 'int', 2],
+      ['Account discovery', 'T1087', 7, 'int', 6], ['SMB lateral movement', 'T1021.002', 8, 'int', 3],
+      ['Archive of sensitive files', 'T1560', 9, 'int', 2], ['Beaconing to rare domain', 'T1071', 10, 'int', 4],
+      ['DNS tunnelling suspected', 'T1071.004', 10, 'int', 2], ['Large outbound transfer', 'T1048', 11, 'int', 2],
+      ['UDP flood', 'T1498', 12, 'ext', 9], ['Ransomware behaviour', 'T1486', 12, 'int', 1]
+    ];
+    var HOSTS = ['web-01', 'web-02', 'mail-gw', 'vpn-edge', 'db-core', 'erp-app', 'files-01', 'dc-01', 'dc-02', 'jump-01', 'backup-01', 'k8s-node-3', 'crm-app', 'wiki'];
+    var HOST_IP = {}; HOSTS.forEach(function (h, i) { HOST_IP[h] = '10.20.' + (1 + (i % 4)) + '.' + (10 + i * 7); });
+    var NETS = ['203.0.113.', '198.51.100.', '192.0.2.'];   // documentation ranges (RFC 5737)
+    var seed = 20261215;
+    function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+    function pick(list, w) { var s = 0, i; for (i = 0; i < list.length; i++) s += w(list[i]); var r = rnd() * s; for (i = 0; i < list.length; i++) { r -= w(list[i]); if (r <= 0) return list[i]; } return list[list.length - 1]; }
+    var n = 0;
+    function one(now, opened) {
+      var t = pick(TYPES, function (x) { return x[4]; });
+      var p = rnd() < .04 ? 1 : rnd() < .16 ? 2 : rnd() < .45 ? 3 : 4;
+      if (t[2] >= 10 && p > 2) p = 2;
+      var host = HOSTS[Math.floor(Math.pow(rnd(), 1.7) * HOSTS.length)];
+      var ext = t[3] === 'ext';
+      var ip = ext ? NETS[Math.floor(rnd() * 3)] + (1 + Math.floor(Math.pow(rnd(), 2.2) * 60)) : HOST_IP[host];
+      var age = now - opened, st;
+      var r = rnd();
+      if (age > 36 * 3600e3) st = r < .78 ? 'resolved' : r < .9 ? 'contained' : r < .96 ? 'triage' : 'new';
+      else st = r < .35 ? 'resolved' : r < .5 ? 'contained' : r < .7 ? 'triage' : 'new';
+      n += 1;
+      return { id: 'INC-' + String(40000 + n), title: t[0], tech: t[1], stage: t[2], host: host, hostIp: HOST_IP[host], ip: ip, external: ext, p: p, opened: opened, due: opened + SLA_H[p] * 3600e3, status: st };
+    }
+    return {
+      generate: function (now) {
+        var out = [], t = now - 30 * 86400e3;
+        while (t < now) {
+          var hour = new Date(t).getHours(), rate = DEMO_RATE(hour) + (rnd() < .03 ? 30 : 0);
+          var k = Math.floor(rate + rnd() * 2);
+          for (var i = 0; i < k; i++) out.push(one(now, t + rnd() * 3600e3));
+          t += 3600e3;
+        }
+        return out.filter(function (x) { return x.opened <= now; }).sort(function (a, b) { return b.opened - a.opened; });
+      },
+      next: function (now) { var x = one(now, now); x.status = 'new'; return x; },
+      drift: function (list, now) { list.forEach(function (x) { if (x.status !== 'resolved' && rnd() < .015) x.status = x.status === 'new' ? 'triage' : 'resolved'; }); }
+    };
+  })();
+
+  /* ── state ────────────────────────────────────────────────────────────── */
+  var state = { range: '24h', now: Date.now(), all: [], shown: {}, nums: [], bars: {}, seenFeed: null, spot: { i: -1, items: [], hold: false, timer: null }, timers: {}, entered: {} };
+  try { var saved = localStorage.getItem('db.range'); if (RANGES.some(function (r) { return r[0] === saved; })) state.range = saved; } catch (e) { /* storage blocked */ }
+
+  /* ── tiny DOM helpers ─────────────────────────────────────────────────── */
+  var nf = new Intl.NumberFormat('en-US');
+  function num(v) { return v == null ? '—' : nf.format(Math.round(v)); }
+  function $(id) { return document.getElementById(id); }
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k === 'style' && typeof v === 'object') Object.keys(v).forEach(function (s) { el.style.setProperty(s, v[s]); });
+      else el.setAttribute(k, v === true ? '' : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function fill(el) { el.replaceChildren(); for (var i = 1; i < arguments.length; i++) add(el, arguments[i]); return el; }
+  function add(el, kid) { if (Array.isArray(kid)) kid.forEach(function (k) { add(el, k); }); else if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid)); }
+  function svg(tag, attrs) {
+    var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] != null) el.setAttribute(k, String(attrs[k])); });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function chev() { return svg('svg', { class: 'db-chev', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, svg('path', { d: 'M9 6l6 6-6 6' })); }
+  function clickable(el, fn, label) {
+    el.classList.add('is-click');
+    el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0');
+    if (label) el.setAttribute('aria-label', label);
+    el.addEventListener('click', function (e) { if (e.target.closest('.is-click, button, [role=button]') !== el) return; fn(el); });
+    el.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); fn(el); } });
+    return el;
+  }
+  function ago(ts) { var m = Math.max(0, Math.round((state.now - ts) / 60000)); return m < 60 ? m + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; }
+  function clock(ts) { var d = new Date(ts); return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  function pVar(p) { return 'var(--p' + p + ')'; }
+  /* every number on screen is registered with the detail it opens; selfTest compares them */
+  function reg(el, spec, value, label) {
+    el.dataset.count = String(value);
+    state.nums = state.nums.filter(function (r) { return r.el !== el && r.el.isConnected; });
+    state.nums.push({ el: el, spec: spec, label: label || spec.title });
+    return el;
+  }
+  /* rebuild a list without losing keyboard focus: rows carry data-key */
+  function keepFocus(box, rebuild) {
+    var a = document.activeElement, key = a && box.contains(a) ? a.dataset.key : null;
+    rebuild();
+    if (key != null) { var again = box.querySelector('[data-key="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]'); if (again) again.focus({ preventScroll: true }); }
+  }
+
+  /* count up from what the screen showed last (0 the first time) */
+  function countUp(el, key, to, fmt) {
+    fmt = fmt || num;
+    var from = state.shown[key] != null ? state.shown[key] : 0;
+    state.shown[key] = to;
+    el.dataset.count = String(to);
+    if (still() || from === to || document.hidden) { el.textContent = fmt(to); return; }
+    var t0 = performance.now(), dur = 1100, token = {};
+    el._countUp = token;
+    (function step(t) {
+      if (el._countUp !== token) return;
+      var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = fmt(from + (to - from) * e);
+      if (k < 1) requestAnimationFrame(step); else el.textContent = fmt(to);
+    })(t0);
+    // rAF can be throttled (background tab, kiosk browser, headless): land on the truth anyway
+    setTimeout(function () { if (el._countUp === token) { el._countUp = null; el.textContent = fmt(to); } }, dur + 150);
+  }
+
+  /* ── VIEWS: one predicate per card = card number AND detail list ─────── */
+  function inRange(x) { return x.opened >= state.now - rangeMs(); }
+  function rangeMs() { return RANGES.filter(function (r) { return r[0] === state.range; })[0][2]; }
+  function rangeWord() { return RANGES.filter(function (r) { return r[0] === state.range; })[0][1]; }
+  function isOpen(x) { return x.status !== 'resolved'; }
+  var VIEWS = {
+    open:     { title: 'Open incidents', kicker: function () { return 'Opened in the last ' + rangeWord() + ' and not resolved'; }, test: function (x) { return inRange(x) && isOpen(x); } },
+    p1:       { title: 'P1 open', kicker: function () { return 'Highest priority, act now'; }, test: function (x) { return inRange(x) && isOpen(x) && x.p === 1; } },
+    opened:   { title: 'Opened', kicker: function () { return 'Every incident opened in the last ' + rangeWord(); }, test: function (x) { return inRange(x); } },
+    breached: { title: 'Past SLA', kicker: function () { return 'Open and past the response target'; }, test: function (x) { return inRange(x) && isOpen(x) && state.now > x.due; } },
+    fresh:    { title: 'Untriaged', kicker: function () { return 'Status new: nobody has looked yet'; }, test: function (x) { return inRange(x) && x.status === 'new'; } },
+    resolved: { title: 'Resolved', kicker: function () { return 'Closed in the last ' + rangeWord(); }, test: function (x) { return inRange(x) && x.status === 'resolved'; } }
+  };
+  function list(view) { return state.all.filter(VIEWS[view].test); }
+
+  /* ── build the board once ─────────────────────────────────────────────── */
+  var R = {};
+  function panel(cls, title, sub, onOpen) {
+    var more = h('button', { class: 'db-more', type: 'button', title: 'Open the details of ' + title.toLowerCase(), onclick: function (e) { e.stopPropagation(); onOpen(more); } }, 'Details', chev());
+    var sec = h('section', { class: 'db-panel ' + cls, 'aria-label': title },
+      h('div', { class: 'db-ph' }, h('h2', null, title), h('div', { class: 'db-ph-r' }, sub, more)));
+    sec.addEventListener('click', function (e) { if (e.target.closest('.is-click, button, [role=button], a')) return; onOpen(sec); });
+    sec.style.cursor = 'pointer';
+    for (var i = 4; i < arguments.length; i++) add(sec, arguments[i]);
+    return sec;
+  }
+  function build() {
+    var ranges = $('ranges');
+    RANGES.forEach(function (r) { ranges.append(h('button', { class: 'db-chip', type: 'button', 'data-r': r[0], onclick: function () { setRange(r[0]); } }, r[1])); });
+
+    var board = $('board');
+    R.ring = svg('svg', { class: 'db-ring', viewBox: '0 0 120 120', 'aria-hidden': 'true' });
+    R.heroBig = h('span', { class: 'db-big' }, '—');
+    R.heroSub = h('div', { class: 'db-hero-sub' });
+    R.hero = clickable(h('div', { class: 'db-hero' }, h('div', { class: 'db-sheen', 'aria-hidden': 'true' }), R.ring,
+      h('div', { class: 'db-hero-text' }, h('div', { class: 'db-k' }, 'Open incidents'), R.heroBig, R.heroSub),
+      h('span', { class: 'db-go', 'aria-hidden': 'true' }, chev())), function (el) { Detail.open(listSpec('open'), el); }, 'Open incidents: show the list');
+
+    var TILES = [['p1', 'P1 open', 'tone-p1', true], ['opened', 'Opened', 'tone-in'], ['breached', 'Past SLA', 'tone-p2'], ['fresh', 'Untriaged', 'tone-p3'], ['resolved', 'Resolved', 'tone-ok']];
+    R.tiles = {};
+    var tiles = h('div', { class: 'db-tiles' });
+    TILES.forEach(function (d, i) {
+      var t = { v: h('div', { class: 'db-tile-v' }, '—'), s: h('div', { class: 'db-tile-s' }), bar: h('i') };
+      t.el = clickable(h('div', { class: 'db-tile ' + d[2], style: { '--i': i } },
+        h('div', { class: 'db-tile-k' }, d[3] ? h('span', { class: 'db-beat', 'aria-hidden': 'true' }) : null, d[1]),
+        t.v, t.s, h('div', { class: 'db-tile-bar', 'aria-hidden': 'true' }, t.bar),
+        h('span', { class: 'db-go', 'aria-hidden': 'true' }, chev())), function (el) { Detail.open(listSpec(d[0]), el); }, d[1] + ': show the list');
+      R.tiles[d[0]] = t;
+      tiles.append(t.el);
+    });
+    board.append(h('div', { class: 'db-gauges' }, R.hero, tiles));
+
+    R.tmSub = h('small'); R.tm = h('div', { class: 'db-tm-body' }); R.tmCap = h('div', { class: 'db-tm-cap', 'aria-live': 'off' });
+    board.append(panel('db-map', 'Attack map', R.tmSub, function (el) { Detail.open(groupSpec('title'), el); }, R.tm, R.tmCap));
+
+    R.tlSub = h('small'); R.tlLegend = h('div', { class: 'db-legend' }); R.tl = h('div', { class: 'db-tl-body' }); R.tlX = h('div', { class: 'db-tl-x' });
+    board.append(panel('db-trend', 'Incident waves', R.tlSub, function (el) { Detail.open(listSpec('opened'), el); }, R.tlLegend, R.tl, R.tlX));
+
+    R.feedSub = h('small', null, h('span', { class: 'db-live' }, 'LIVE')); R.feed = h('ul', { class: 'db-feed' });
+    board.append(panel('db-feedp', 'Latest incidents', R.feedSub, function (el) { Detail.open(listSpec('open'), el); }, R.feed));
+
+    R.stSub = h('small'); R.st = h('div', { class: 'db-st-row', style: { '--n': STAGES.length } });
+    board.append(panel('db-stages', 'Attack stages of open incidents', R.stSub, function (el) { Detail.open(groupSpec('stage'), el); }, R.st));
+
+    R.r1 = h('ul', { class: 'db-rank' }); R.r2 = h('ul', { class: 'db-rank' }); R.r3 = h('ul', { class: 'db-rank' });
+    R.r1Sub = h('small'); R.r2Sub = h('small'); R.r3Sub = h('small');
+    board.append(panel('db-r1', 'Techniques', R.r1Sub, function (el) { Detail.open(groupSpec('tech'), el); }, R.r1));
+    board.append(panel('db-r2', 'Most targeted hosts', R.r2Sub, function (el) { Detail.open(groupSpec('host'), el); }, R.r2));
+    board.append(panel('db-r3', 'Top source IPs', R.r3Sub, function (el) { Detail.open(groupSpec('ip'), el); }, R.r3));
+  }
+
+  /* ── render ───────────────────────────────────────────────────────────── */
+  function render() {
+    var board = $('board');
+    var first = !state.entered[state.range];
+    state.entered[state.range] = true;
+    if (first && !still()) { board.classList.add('is-enter'); clearTimeout(state.timers.enter); state.timers.enter = setTimeout(function () { board.classList.remove('is-enter'); }, ENTER_MS); }
+    document.querySelectorAll('.db-chip').forEach(function (b) { var on = b.dataset.r === state.range; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    $('stamp').textContent = 'Updated ' + new Date(state.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    renderHero(); renderTiles(); renderTrend(); renderFeed(); renderStages(); renderRanks();
+    renderMap();   // last: its box is final only once the rows around it are filled
+  }
+
+  function renderHero() {
+    var open = list('open'), byP = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    open.forEach(function (x) { byP[x.p] += 1; });
+    countUp(R.heroBig, 'hero', open.length);
+    reg(R.heroBig, listSpec('open'), open.length, 'hero');
+    R.hero.className = R.hero.className.replace(/\btone-p\d\b/g, '').trim() + (byP[1] ? ' tone-p1' : byP[2] ? ' tone-p2' : '');
+    var C = 2 * Math.PI * 48, acc = 0, total = open.length || 1;
+    R.ring.replaceChildren(svg('circle', { class: 'db-ring-halo', cx: 60, cy: 60, r: 57 }), svg('circle', { class: 'db-ring-track', cx: 60, cy: 60, r: 48 }));
+    PRIOS.forEach(function (p) {
+      var len = C * byP[p] / total;
+      if (len > 0) R.ring.append(svg('circle', { class: 'db-ring-seg', cx: 60, cy: 60, r: 48, stroke: pVar(p), 'stroke-dasharray': Math.max(0, len - 2) + ' ' + C, 'stroke-dashoffset': -acc, transform: 'rotate(-90 60 60)' }));
+      acc += len;
+    });
+    // phase-locked orbit: the same angle after every re-render, no jump
+    var orbit = svg('g', { class: 'db-orbit' }, svg('circle', { cx: 60, cy: 4, r: 3.2 }));
+    orbit.style.animationDelay = -(Date.now() % 7000) + 'ms';
+    R.ring.append(orbit);
+    R.ring.querySelector('.db-ring-halo').style.animationDelay = -(Date.now() % 60000) + 'ms';
+    R.heroSub.replaceChildren.apply(R.heroSub, PRIOS.map(function (p) { return h('span', { class: 'db-pchip', style: { '--c': byP[p] ? pVar(p) : 'var(--faint)' } }, h('i'), 'P' + p + ' ', h('b', null, num(byP[p]))); }));
+  }
+
+  function renderTiles() {
+    var opened = list('opened').length || 1;
+    Object.keys(R.tiles).forEach(function (k) {
+      var t = R.tiles[k], n = list(k).length;
+      countUp(t.v, 'tile.' + k, n);
+      reg(t.v, listSpec(k), n, 'tile ' + k);
+      var share = k === 'opened' ? 1 : n / opened;
+      t.bar.style.transform = 'scaleX(' + Math.min(1, share).toFixed(3) + ')';
+      fill(t.s, k === 'opened' ? [h('b', null, num(n / (rangeMs() / 3600e3))), ' per hour'] : [h('b', null, Math.round(share * 100) + '%'), ' of opened']);
+    });
+  }
+
+  /* treemap (squarified) */
+  function squarify(values, W, H) {
+    var total = values.reduce(function (s, v) { return s + v; }, 0), out = [], x = 0, y = 0, w = W, hgt = H;
+    if (!total || W <= 0 || H <= 0) return values.map(function () { return { x: 0, y: 0, w: 0, h: 0 }; });
+    var sizes = values.map(function (v) { return v * W * H / total; }), row = [], i = 0;
+    function worst(r, side) { var s = 0, mx = 0, mn = Infinity; r.forEach(function (v) { s += v; mx = Math.max(mx, v); mn = Math.min(mn, v); }); return Math.max(side * side * mx / (s * s), (s * s) / (side * side * mn)); }
+    function lay(r) {
+      var s = r.reduce(function (a, b) { return a + b; }, 0);
+      if (w >= hgt) { var cw = s / hgt, cy = y; r.forEach(function (v) { out.push({ x: x, y: cy, w: cw, h: v / cw }); cy += v / cw; }); x += cw; w -= cw; }
+      else { var ch = s / w, cx = x; r.forEach(function (v) { out.push({ x: cx, y: y, w: v / ch, h: ch }); cx += v / ch; }); y += ch; hgt -= ch; }
+    }
+    while (i < sizes.length) {
+      var side = Math.min(w, hgt);
+      if (!row.length || worst(row.concat(sizes[i]), side) <= worst(row, side)) { row.push(sizes[i]); i += 1; }
+      else { lay(row); row = []; }
+    }
+    if (row.length) lay(row);
+    return out;
+  }
+  function groupBy(items, key) {
+    var m = new Map();
+    items.forEach(function (x) { var k = x[key]; var g = m.get(k); if (!g) { g = { key: k, n: 0, p: { 1: 0, 2: 0, 3: 0, 4: 0 }, sample: x }; m.set(k, g); } g.n += 1; g.p[x.p] += 1; });
+    return Array.from(m.values()).sort(function (a, b) { return b.n - a.n || String(a.key).localeCompare(String(b.key)); });
+  }
+  function topPrio(g) { return PRIOS.reduce(function (best, p) { return g.p[p] > g.p[best] ? p : best; }, 4); }
+  function renderMap() {
+    var open = list('open'), groups = groupBy(open, 'title'), MAX = 11;
+    var shown = groups.slice(0, MAX), rest = groups.slice(MAX);
+    var items = shown.map(function (g) { return { g: g }; });
+    if (rest.length) items.push({ rest: rest, n: rest.reduce(function (s, g) { return s + g.n; }, 0) });
+    R.tmSub.textContent = groups.length + ' kinds · ' + num(open.length) + ' open';
+    var W = R.tm.clientWidth, H = R.tm.clientHeight;
+    var rects = squarify(items.map(function (it) { return it.g ? it.g.n : it.n; }), W, H);
+    state.spot.items = [];
+    var focusKey = document.activeElement && R.tm.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    R.tm.replaceChildren();
+    if (!items.length) { R.tm.append(h('div', { class: 'db-none' }, 'No open incidents in this range.')); return; }
+    items.forEach(function (it, i) {
+      var r = rects[i], gap = 2, area = r.w * r.h;
+      var size = area < 2600 ? 'is-tiny' : area < 7000 ? 'is-small' : '';
+      var n = it.g ? it.g.n : it.n, p = it.g ? topPrio(it.g) : 4;
+      var tile = h('button', { type: 'button', 'data-key': it.g ? it.g.key : '+rest', class: 'db-tm-tile ' + size + (it.rest ? ' is-rest' : ''), style: { left: (r.x + gap / 2) + 'px', top: (r.y + gap / 2) + 'px', width: Math.max(0, r.w - gap) + 'px', height: Math.max(0, r.h - gap) + 'px', '--c': pVar(p), '--i': i, '--fs': Math.max(13, Math.min(34, Math.sqrt(area) / 5)) + 'px' },
+        title: (it.g ? it.g.key : '+' + it.rest.length + ' more kinds') + ': ' + num(n),
+        onclick: function () { Detail.open(it.g ? titleList(it.g.key) : groupSpec('title'), tile); },
+        onmouseenter: function () { spotTo(i, true); }, onfocus: function () { spotTo(i, true); },
+        onmouseleave: function () { state.spot.hold = false; }, onblur: function () { state.spot.hold = false; } },
+        h('span', { class: 'db-tm-name' }, it.g ? it.g.key : '+' + it.rest.length + ' more'),
+        it.g ? reg(h('span', { class: 'db-tm-n' }, num(n)), titleList(it.g.key), n, 'map ' + it.g.key) : h('span', { class: 'db-tm-n' }, num(n)),
+        it.g ? h('span', { class: 'db-tm-mix', 'aria-hidden': 'true' }, PRIOS.map(function (q) { return it.g.p[q] ? h('i', { style: { flex: it.g.p[q], background: pVar(q) } }) : null; })) : null);
+      R.tm.append(tile);
+      if (focusKey === tile.dataset.key) tile.focus({ preventScroll: true });
+      state.spot.items.push({ it: it, el: tile, p: p, n: n });
+    });
+    var n = Math.min(6, state.spot.items.length);
+    if (state.spot.i >= n) state.spot.i = -1;
+    if (state.spot.i >= 0) spotTo(state.spot.i);   // a re-render keeps the spotlight where it was
+    if (!state.spot.timer) spotNext();
+  }
+  /* the spotlight walks the biggest tiles and reads them out underneath */
+  function spotTo(i, hold) {
+    var items = state.spot.items; if (!items.length) return;
+    state.spot.i = ((i % items.length) + items.length) % items.length;
+    if (hold) state.spot.hold = true;
+    items.forEach(function (x, k) { x.el.classList.toggle('is-spot', k === state.spot.i); });
+    var s = items[state.spot.i], open = list('open').length || 1;
+    fill(R.tmCap, h('span', { class: 'db-pill', style: { '--c': pVar(s.p) } }, 'P' + s.p), h('span', null, s.it.g ? s.it.g.key : 'Other kinds'), h('b', null, num(s.n)), h('span', null, Math.round(s.n / open * 100) + '% of open'), s.it.g ? h('span', null, s.it.g.sample.tech) : null);
+  }
+  function spotNext() {
+    clearTimeout(state.spot.timer); state.spot.timer = null;
+    var n = Math.min(6, state.spot.items.length);
+    if (!n) return;
+    if (!state.spot.hold) spotTo((state.spot.i + 1) % n);
+    if (still() || document.hidden) return;
+    state.spot.timer = setTimeout(spotNext, SPOT_MS);
+  }
+
+  /* timeline */
+  function renderTrend() {
+    var ms = rangeMs(), step = state.range === '24h' ? 3600e3 : state.range === '7d' ? 6 * 3600e3 : 86400e3;
+    var start = state.now - ms, nb = Math.ceil(ms / step), opened = new Array(nb).fill(0), resolved = new Array(nb).fill(0);
+    state.all.forEach(function (x) { if (x.opened < start) return; var b = Math.min(nb - 1, Math.floor((x.opened - start) / step)); opened[b] += 1; if (x.status === 'resolved') resolved[b] += 1; });
+    var max = Math.max(4, Math.max.apply(null, opened)); max = Math.ceil(max / 4) * 4;
+    var W = 1000, H = 300;
+    function pts(arr) { return arr.map(function (v, i) { return [(i / Math.max(1, nb - 1)) * W, H - (v / max) * H]; }); }
+    function path(p) { return p.map(function (q, i) { return (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join(' '); }
+    var po = pts(opened), pr = pts(resolved);
+    var defs = svg('defs', null, svg('linearGradient', { id: 'dbArea', x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: '0', 'stop-color': '#22d3ee', 'stop-opacity': '.22' }), svg('stop', { offset: '1', 'stop-color': '#22d3ee', 'stop-opacity': '0' })));
+    var grid = [0, .25, .5, .75].map(function (f) { return svg('line', { class: 'db-tl-grid', x1: 0, x2: W, y1: f * H, y2: f * H }); });
+    var area = svg('path', { class: 'db-tl-area', d: path(po) + ' L' + W + ' ' + H + ' L0 ' + H + ' Z', fill: 'url(#dbArea)' });
+    var lo = svg('path', { class: 'db-tl-line', d: path(po), stroke: 'var(--in)', pathLength: 1 });
+    var lr = svg('path', { class: 'db-tl-line', d: path(pr), stroke: 'var(--ok)', pathLength: 1 });
+    var s = svg('svg', { class: 'db-tl-svg', viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, defs, grid, area, lr, lo);
+    var ys = [1, .5].map(function (f) { return h('span', { class: 'db-tl-y', style: { top: ((1 - f) * 100) + '%' } }, num(max * f)); });
+    var cross = h('div', { class: 'db-tl-cross', hidden: true }), tip = h('div', { class: 'db-tl-tip', hidden: true });
+    fill(R.tl, s, ys, cross, tip);
+    var sum = function (a) { return a.reduce(function (x, y) { return x + y; }, 0); };
+    R.tlLegend.replaceChildren(h('span', { style: { '--c': 'var(--in)' } }, h('i'), 'Opened ', h('b', null, num(sum(opened)))), h('span', { style: { '--c': 'var(--ok)' } }, h('i'), 'Resolved ', h('b', null, num(sum(resolved)))), h('span', null, 'Peak ', h('b', null, num(Math.max.apply(null, opened)))));
+    R.tlSub.textContent = 'per ' + (step === 3600e3 ? 'hour' : step === 86400e3 ? 'day' : '6 h');
+    var fmtT = function (ts) { return step >= 86400e3 ? new Date(ts).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : clock(ts); };
+    R.tlX.replaceChildren(h('span', null, fmtT(start)), h('span', null, fmtT(start + ms / 2)), h('span', null, 'now'));
+    var hover = -1;
+    R.tl.onmousemove = function (e) {
+      var box = R.tl.getBoundingClientRect(), f = (e.clientX - box.left) / box.width;
+      hover = Math.max(0, Math.min(nb - 1, Math.round(f * (nb - 1))));
+      var x = (hover / Math.max(1, nb - 1)) * box.width;
+      cross.hidden = false; tip.hidden = false; cross.style.left = x + 'px';
+      tip.style.left = Math.min(box.width - 130, Math.max(0, x + 8)) + 'px';
+      tip.replaceChildren(h('div', null, h('b', null, fmtT(start + hover * step))), h('div', null, 'Opened ', h('b', null, num(opened[hover]))), h('div', null, 'Resolved ', h('b', null, num(resolved[hover]))), h('div', null, 'click: open this wave'));
+    };
+    R.tl.onmouseleave = function () { cross.hidden = true; tip.hidden = true; hover = -1; };
+    R.tl.onclick = function (e) {
+      e.stopPropagation();
+      if (hover < 0) { Detail.open(listSpec('opened'), R.tl); return; }
+      var a = start + hover * step, b = a + step;
+      Detail.open({ kind: 'list', title: 'Wave at ' + fmtT(a), kicker: 'Incidents opened in this ' + R.tlSub.textContent.replace('per ', '') + ' bucket', test: function (x) { return x.opened >= a && x.opened < b; } }, R.tl);
+    };
+  }
+
+  /* live feed */
+  function renderFeed() {
+    var open = list('open').slice(0, 14), seen = state.seenFeed;
+    state.seenFeed = new Set(open.map(function (x) { return x.id; }));
+    keepFocus(R.feed, function () {
+    R.feed.replaceChildren.apply(R.feed, open.length ? open.map(function (x, i) {
+      var fresh = seen && !seen.has(x.id) && !still();
+      return h('li', { class: 'db-fi' + (fresh ? ' is-new' : ''), 'data-key': x.id, style: { '--c': pVar(x.p), '--i': i }, tabindex: 0, role: 'button', 'aria-label': x.title + ' on ' + x.host,
+        onclick: function (e) { e.stopPropagation(); Detail.open(recordSpec(x), e.currentTarget); },
+        onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); Detail.open(recordSpec(x), e.currentTarget); } } },
+        h('span', { class: 'db-pill', style: { '--c': pVar(x.p) } }, 'P' + x.p),
+        h('div', { style: { 'min-width': 0 } }, h('div', { class: 'db-fi-t' }, x.title), h('div', { class: 'db-fi-m' }, h('span', null, x.host), h('span', null, x.ip))),
+        h('div', { class: 'db-fi-r' }, ago(x.opened), h('br'), state.now > x.due ? 'past SLA' : x.status));
+    }) : [h('li', { class: 'db-none' }, 'Nothing open. Quiet shift.')]);
+    });
+  }
+
+  /* attack stages */
+  function renderStages() {
+    var open = list('open'), counts = STAGES.map(function () { return 0; });
+    open.forEach(function (x) { counts[x.stage] += 1; });
+    var max = Math.max.apply(null, counts) || 1, hot = counts.filter(Boolean).length;
+    R.stSub.textContent = hot + ' of ' + STAGES.length + ' stages active';
+    keepFocus(R.st, function () {
+    R.st.replaceChildren(h('div', { class: 'db-st-line', 'aria-hidden': 'true' }, h('i')));
+    STAGES.forEach(function (name, i) {
+      var n = counts[i];
+      var el = clickable(h('div', { class: 'db-st' + (n ? ' is-hot' : ''), 'data-key': String(i), style: { '--heat': (n / max).toFixed(2), '--i': i } },
+        reg(h('span', { class: 'db-st-n' }, n ? num(n) : '·'), fieldList('stage', i, name), n, 'stage ' + name), h('span', { class: 'db-st-node', 'aria-hidden': 'true' }, h('i')), h('span', { class: 'db-st-l' }, name)),
+        function (node) { Detail.open(fieldList('stage', i, name), node); }, name + ': ' + n + ' open');
+      R.st.append(el);
+    });
+    });
+  }
+
+  /* rankings */
+  function renderRanks() {
+    var open = list('open');
+    rank(R.r1, R.r1Sub, groupBy(open, 'tech'), 'tech', function (g) { return [g.key, h('small', null, g.sample.title)]; });
+    rank(R.r2, R.r2Sub, groupBy(open, 'host'), 'host', function (g) { return [g.key, h('small', null, g.sample.hostIp)]; });
+    rank(R.r3, R.r3Sub, groupBy(open.filter(function (x) { return x.external; }), 'ip'), 'ip', function (g) { return [g.key]; });
+  }
+  function rank(ul, sub, groups, field, label) {
+    var top = groups.slice(0, 8), max = top.length ? top[0].n : 1;
+    sub.textContent = groups.length + ' total';
+    keepFocus(ul, function () {
+    ul.replaceChildren.apply(ul, top.length ? top.map(function (g, i) {
+      var bk = field + ':' + g.key, w = (g.n / max).toFixed(3);
+      var li = h('li', { class: 'db-rk', 'data-key': String(g.key), style: { '--c': pVar(topPrio(g)), '--i': i, '--w': state.bars[bk] || 0 } },
+        h('span', { class: 'db-rk-i' }, i + 1), h('span', { class: 'db-rk-name' }, label(g)),
+        h('span', { class: 'db-rk-bar', 'aria-hidden': 'true' }, h('i')),
+        reg(h('span', { class: 'db-rk-v' }, num(g.n)), fieldList(field, g.key, g.key), g.n, field + ' ' + g.key));
+      clickable(li, function (el) { Detail.open(fieldList(field, g.key, g.key), el); }, g.key + ': ' + g.n + ' open');
+      // bars move from the width they had, not from zero (rows are rebuilt on every render)
+      setTimeout(function () { li.style.setProperty('--w', w); state.bars[bk] = w; }, 30);
+      return li;
+    }) : [h('li', { class: 'db-none' }, 'None in this range.')]);
+    });
+    fitRows(ul);
+  }
+  /* a list shows only the rows that fit whole; the panel's Details has the rest */
+  function fitRows(ul) {
+    var rows = Array.prototype.slice.call(ul.children);
+    rows.forEach(function (li) { li.hidden = false; });
+    var limit = ul.clientHeight;
+    if (!limit) return;
+    rows.forEach(function (li) { if (li.offsetTop - ul.offsetTop + li.offsetHeight > limit + 1) li.hidden = true; });
+  }
+
+  /* refresh line: runs for exactly one poll interval */
+  function runRefreshLine() {
+    var el = $('refresh');
+    el.style.setProperty('--poll', (POLL_MS / 1000) + 's');
+    el.classList.remove('is-run'); void el.offsetWidth; el.classList.add('is-run');
+  }
+
+  /* ── detail specs ─────────────────────────────────────────────────────── */
+  function listSpec(view) { return { kind: 'list', title: VIEWS[view].title, kicker: VIEWS[view].kicker(), test: VIEWS[view].test, view: view }; }
+  function titleList(t) { return fieldList('title', t, t); }
+  function fieldList(field, value, label) {
+    return { kind: 'list', title: label, crumb: String(label), kicker: 'Open incidents · ' + field + ' = ' + label + ' · last ' + rangeWord(), test: function (x) { return VIEWS.open.test(x) && x[field] === value; } };
+  }
+  function groupSpec(field) {
+    var names = { title: 'Attack map', tech: 'Techniques', host: 'Targeted hosts', ip: 'Source IPs', stage: 'Attack stages' };
+    return { kind: 'groups', field: field, title: names[field], crumb: names[field], kicker: 'All open incidents grouped by ' + (field === 'title' ? 'attack' : field) + ' · last ' + rangeWord(),
+      groups: function () {
+        var src = list('open').filter(function (x) { return field !== 'ip' || x.external; });
+        return groupBy(src, field).map(function (g) { return { key: g.key, label: field === 'stage' ? STAGES[g.key] : String(g.key), n: g.n, p: topPrio(g), sub: field === 'tech' ? g.sample.title : field === 'host' ? g.sample.hostIp : '' }; });
+      },
+      child: function (g) { return fieldList(field, g.key, g.label); } };
+  }
+  function recordSpec(x) { return { kind: 'record', title: x.title, crumb: x.id, kicker: x.id + ' · opened ' + clock(x.opened), rec: x }; }
+
+  /* ── search: words, "phrases", -exclude, field:value, IP/CIDR ─────────── */
+  function ipNum(ip) { var p = String(ip).split('.').map(Number); return p.length === 4 && p.every(function (n) { return n >= 0 && n <= 255; }) ? ((p[0] << 24) >>> 0) + (p[1] << 16) + (p[2] << 8) + p[3] : null; }
+  function parseQuery(q) {
+    var toks = [], re = /(-?)(?:(\w+):)?("([^"]*)"|\S+)/g, m;
+    while ((m = re.exec(q))) toks.push({ neg: m[1] === '-', field: m[2] ? m[2].toLowerCase() : null, val: (m[4] != null ? m[4] : m[3]).toLowerCase() });
+    return toks.filter(function (t) { return t.val; });
+  }
+  function hay(x) { return [x.id, x.title, x.tech, x.host, x.hostIp, x.ip, 'p' + x.p, x.status, STAGES[x.stage]].join(' ').toLowerCase(); }
+  function tokenHit(x, t) {
+    var cidr = /^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/.exec(t.val);
+    if (cidr) { var base = ipNum(cidr[1]), bits = +cidr[2], mask = bits ? (~0 << (32 - bits)) >>> 0 : 0; return [x.ip, x.hostIp].some(function (ip) { var n = ipNum(ip); return n != null && ((n & mask) >>> 0) === ((base & mask) >>> 0); }); }
+    switch (t.field) {
+      case 'p': return String(x.p) === t.val.replace(/^p/, '');
+      case 'host': return x.host.toLowerCase().indexOf(t.val) >= 0 || x.hostIp === t.val;
+      case 'ip': return x.ip.indexOf(t.val) === 0 || x.hostIp.indexOf(t.val) === 0;
+      case 'type': return x.title.toLowerCase().indexOf(t.val) >= 0 || x.tech.toLowerCase() === t.val;
+      case 'stage': return STAGES[x.stage].toLowerCase().indexOf(t.val) >= 0;
+      case 'status': return x.status === t.val;
+      default: return wordHit(hay(x), t.val);
+    }
+  }
+  /* plain words match at the start of a word, so "-planned" keeps "unplanned" */
+  function wordHit(text, val) {
+    for (var i = text.indexOf(val); i >= 0; i = text.indexOf(val, i + 1)) if (i === 0 || !/[a-z0-9]/.test(text[i - 1])) return true;
+    return false;
+  }
+  function matches(x, toks) { return toks.every(function (t) { return tokenHit(x, t) !== t.neg; }); }
+
+  /* ── the detail window ────────────────────────────────────────────────── */
+  var Detail = (function () {
+    var stack = [], opener = null, timer = null;
+    var dt = $('dt'), scrim = $('dtScrim'), q = $('dtQ'), body = $('dtBody'), count = $('dtCount');
+    function top() { return stack[stack.length - 1]; }
+    function open(spec, from) { if (dt.hidden) { opener = from || document.activeElement; stack = []; } stack.push({ spec: spec, q: '', shown: PAGE }); show(); }
+    function close() { dt.hidden = true; scrim.hidden = true; stack = []; if (opener && opener.focus) opener.focus(); spotNext(); }
+    function back(i) { stack = stack.slice(0, i + 1); show(); }
+    function show() {
+      var f = top(), s = f.spec;
+      dt.hidden = false; scrim.hidden = false;
+      $('dtTitle').textContent = s.title; $('dtKicker').textContent = s.kicker || '';
+      var crumbs = $('dtCrumbs'); crumbs.replaceChildren();
+      stack.forEach(function (x, i) {
+        if (i) crumbs.append(h('span', { 'aria-hidden': 'true' }, '›'));
+        crumbs.append(i === stack.length - 1 ? h('span', { 'aria-current': 'page' }, x.spec.crumb || x.spec.title) : h('button', { type: 'button', onclick: function () { back(i); } }, x.spec.crumb || x.spec.title));
+      });
+      q.value = f.q; q.hidden = s.kind === 'record'; $('dtHelp').hidden = s.kind !== 'list';
+      q.placeholder = s.kind === 'groups' ? 'Filter these groups…' : 'Search… e.g. host:db-core  p:1  203.0.113.0/24  -resolved  "brute force"';
+      draw();
+      setTimeout(function () { (s.kind === 'record' ? $('dtClose') : q).focus(); }, 20);
+    }
+    function mark(text, toks) {
+      var words = toks.filter(function (t) { return t.val && !t.neg && !t.field && !/\//.test(t.val); }).map(function (t) { return t.val; });
+      if (!words.length) return text;
+      var re = new RegExp('(^|[^a-z0-9])(' + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'ig');
+      var s = String(text), out = [], last = 0, m;
+      while ((m = re.exec(s))) { var at = m.index + m[1].length; out.push(s.slice(last, at), h('mark', { class: 'dt-mark' }, m[2])); last = at + m[2].length; }
+      out.push(s.slice(last));
+      return out;
+    }
+    function draw() {
+      var f = top(), s = f.spec, toks = parseQuery(f.q);
+      body.scrollTop = 0;
+      if (s.kind === 'record') { count.textContent = ''; body.replaceChildren(record(s.rec)); return; }
+      if (s.kind === 'groups') {
+        var gs = s.groups(), max = gs.length ? gs[0].n : 1, gq = f.q.toLowerCase();
+        var hits = gs.filter(function (g) { return !gq || (g.label + ' ' + g.sub).toLowerCase().indexOf(gq) >= 0; });
+        count.replaceChildren(h('b', null, num(hits.length)), ' of ' + num(gs.length) + ' groups');
+        body.replaceChildren(hits.length ? h('ul', { class: 'dt-list' }, hits.slice(0, f.shown).map(function (g, i) {
+          return h('li', { class: 'dt-grow', style: { '--c': pVar(g.p) }, tabindex: 0, role: 'button', onclick: function () { open(s.child(g)); }, onkeydown: keyGo(function () { open(s.child(g)); }) },
+            h('span', { class: 'db-rk-i' }, i + 1), h('span', { class: 'db-rk-name' }, mark(g.label, [{ val: gq }]), g.sub ? h('small', null, g.sub) : null),
+            h('span', { class: 'db-rk-bar', 'aria-hidden': 'true' }, h('i', { style: { transform: 'scaleX(' + (g.n / max).toFixed(3) + ')' } })), h('span', { class: 'db-rk-v' }, num(g.n)));
+        }), more(hits.length, f)) : h('div', { class: 'dt-empty' }, 'No group matches “' + f.q + '”.'));
+        return;
+      }
+      var all = state.all.filter(s.test), rows = toks.length ? all.filter(function (x) { return matches(x, toks); }) : all;
+      count.replaceChildren(h('b', null, num(rows.length)), toks.length ? ' of ' + num(all.length) + ' incidents' : ' incidents');
+      body.replaceChildren(rows.length ? h('ul', { class: 'dt-list' }, rows.slice(0, f.shown).map(function (x) {
+        return h('li', { class: 'dt-row', style: { '--c': pVar(x.p) }, tabindex: 0, role: 'button', onclick: function () { open(recordSpec(x)); }, onkeydown: keyGo(function () { open(recordSpec(x)); }) },
+          h('span', { class: 'db-pill', style: { '--c': pVar(x.p) } }, 'P' + x.p),
+          h('div', { style: { 'min-width': 0 } }, h('div', { class: 'dt-row-t' }, mark(x.title, toks)), h('div', { class: 'dt-row-m' }, mark(x.id + ' · ' + x.host + ' · ' + x.ip + ' · ' + x.tech, toks))),
+          h('div', { class: 'dt-row-r' }, ago(x.opened) + ' ago', h('br'), state.now > x.due && x.status !== 'resolved' ? 'past SLA' : x.status));
+      }), more(rows.length, f)) : h('div', { class: 'dt-empty' }, 'Nothing matches “' + f.q + '”. Try fewer words, or remove a field: filter.'));
+    }
+    function more(total, f) { return total > f.shown ? h('button', { class: 'dt-more', type: 'button', onclick: function () { f.shown += PAGE; draw(); } }, 'Show ' + Math.min(PAGE, total - f.shown) + ' more') : null; }
+    function keyGo(fn) { return function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } }; }
+    function record(x) {
+      var rel = function (label, spec) { return h('button', { type: 'button', onclick: function () { open(spec); } }, label); };
+      return h('div', null,
+        h('dl', { class: 'dt-rec' },
+          [['Priority', h('span', { class: 'db-pill', style: { '--c': pVar(x.p) } }, 'P' + x.p)], ['Status', x.status], ['Attack', x.title], ['Technique', x.tech], ['Stage', STAGES[x.stage]],
+           ['Host', x.host + ' (' + x.hostIp + ')'], ['Source IP', x.ip + (x.external ? ' · internet' : ' · internal')], ['Opened', clock(x.opened) + ' (' + ago(x.opened) + ' ago)'],
+           ['SLA due', clock(x.due) + (state.now > x.due && x.status !== 'resolved' ? ' · breached' : '')]].map(function (kv) { return [h('dt', null, kv[0]), h('dd', null, kv[1])]; })),
+        h('div', { class: 'dt-rel' }, rel('Same host: ' + x.host, fieldList('host', x.host, x.host)), rel('Same attack', titleList(x.title)), x.external ? rel('Same source: ' + x.ip, fieldList('ip', x.ip, x.ip)) : null));
+    }
+    q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { var f = top(); if (!f) return; f.q = q.value.trim(); f.shown = PAGE; draw(); }, 200); });
+    $('dtClose').addEventListener('click', close);
+    scrim.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) {
+      if (dt.hidden) return;
+      if (e.key === 'Escape') {   // clear the search, then go back a level, then close
+        e.preventDefault();
+        if (document.activeElement === q && q.value) { clearTimeout(timer); q.value = ''; top().q = ''; top().shown = PAGE; draw(); }
+        else if (stack.length > 1) back(stack.length - 2);
+        else close();
+      }
+      if (e.key === 'Tab') { // keep focus inside the window
+        var f = dt.querySelectorAll('button:not([hidden]), input:not([hidden]), [tabindex="0"]');
+        if (!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    return { open: open, close: close, isOpen: function () { return !dt.hidden; }, count: function (spec) { return state.all.filter(spec.test).length; } };
+  })();
+
+  /* ── data loop: poll, demo stream, pause while hidden ─────────────────── */
+  function load() {
+    state.now = Date.now();
+    if (!state.all.length) state.all = DEMO.generate(state.now); else DEMO.drift(state.all, state.now);
+    render();
+    runRefreshLine();
+  }
+  function setRange(r) { if (r === state.range) return; state.range = r; try { localStorage.setItem('db.range', r); } catch (e) { /* ignore */ } state.seenFeed = null; render(); }
+  function schedule() {
+    clearInterval(state.timers.poll); clearTimeout(state.timers.stream);
+    if (document.hidden) return;
+    state.timers.poll = setInterval(load, POLL_MS);
+    nextArrival();
+  }
+  /* demo stream: arrivals at the same rate as the generated history (exponential gaps),
+     and a push re-renders EVERY number, so cards never disagree with their details */
+  function nextArrival() {
+    var mean = 3600e3 / DEMO_RATE(new Date().getHours());
+    var gap = Math.min(mean * 4, Math.max(15000, -Math.log(1 - Math.random()) * mean));
+    state.timers.stream = setTimeout(function () { state.now = Date.now(); state.all.unshift(DEMO.next(state.now)); render(); nextArrival(); }, gap);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { clearInterval(state.timers.poll); clearTimeout(state.timers.stream); clearTimeout(state.spot.timer); state.spot.timer = null; return; }
+    load(); schedule(); spotNext();
+  });
+  var resizeT = null;
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(function () { [R.r1, R.r2, R.r3].forEach(fitRows); }, 150); });
+  /* the treemap redraws whenever its own box changes size (layout settling, resize, zoom) */
+  /* boxes that are measured re-lay themselves out whenever their own size changes
+     (layout settling, an alarm banner appearing, resize, zoom), not only on window resize */
+  function watchSizes() {
+    if (!window.ResizeObserver) return;
+    var size = '';
+    new ResizeObserver(function () { var k = R.tm.clientWidth + 'x' + R.tm.clientHeight; if (k !== size && size) renderMap(); size = k; }).observe(R.tm);
+    [R.r1, R.r2, R.r3].forEach(function (ul) { var hgt = 0; new ResizeObserver(function () { if (ul.clientHeight !== hgt) { hgt = ul.clientHeight; fitRows(ul); } }).observe(ul); });
+  }
+
+  /* self-test: every card number must equal the size of the list it opens */
+  window.Board = {
+    selfTest: function () {
+      if (!state.all.length) return ['no data loaded yet'];
+      var bad = [], n = 0;
+      state.nums.forEach(function (r) {
+        if (!r.el.isConnected) return;
+        n += 1;
+        var shown = Number(r.el.dataset.count), detail = Detail.count(r.spec);
+        if (shown !== detail) bad.push(r.label + ': card ' + shown + ' vs detail ' + detail);
+      });
+      return bad.length ? bad : 'ok: ' + n + ' numbers equal their detail totals';
+    },
+    open: function (view) { Detail.open(listSpec(view)); }
+  };
+
+  build();
+  load();
+  watchSizes();
+  schedule();
+  /* deep link for demos and screenshots: #open=p1&q=host:web-01 */
+  (function () {
+    var m = /^#open=(\w+)(?:&q=(.*))?$/.exec(location.hash);
+    if (!m || !VIEWS[m[1]]) return;
+    Detail.open(listSpec(m[1]));
+    if (m[2]) { var q = $('dtQ'); q.value = decodeURIComponent(m[2]); q.dispatchEvent(new Event('input')); }
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian Power · Grid Operations</title>
+<!--
+  dramatic-dashboard example: the control-room wallboard of a fictional distributor.
+  "Meridian Power", every district, substation, feeder and crew call sign is invented.
+  One self-contained file: no build, no network. Numbers are generated in the page.
+
+  The one question: do our customers have power right now, and where is the grid hurting?
+  Red (--p1) means "act now" and nothing else: an unplanned outage with 1,000+ customers
+  off, or a feeder at 100 %+ of its rating.
+
+  Zone map (landscape 1100 x 600 and up: one screen, no scroll)
+  ┌ header: ● GRID OPERATIONS · Meridian Power · Demo data · updated hh:mm:ss ──── refresh line (30 s) ┐
+  ├ hero 4/12: % customers with supply ─┬ 5 tiles 8/12: outages · customers off · crews · restore · feeders ┤ answer
+  ├ treemap 5/12: off supply by cause ──┬ load curve 4/12: actual vs forecast ──┬ event feed 3/12 ──────────┤ where + when
+  ├ restoration workflow 12/12: reported → crew assigned → en route → on site → isolating → restored ───────┤ how far
+  └ feeders by load 4/12 ──────────────┴ substations by events 4/12 ─────────────┴ districts by cust. off 4/12 ┘ who / what
+
+  Panel     question                                data shape                    visual
+  hero      Do our customers have power?            one ratio + split by class    double ring: outer = true share, inner = who is off
+  tiles     The next five figures                   counts, a sum, a mean         KPI tiles; a red pill only for act-now items
+  treemap   What are the outages made of?           share of a whole, 11 causes   squarified treemap + spotlight caption
+  load      Is demand tracking the forecast?        2 series, 15-min readings     lines, scan band, live dot at "now"
+  feed      What just happened on the network?      SCADA event stream            live feed, new rows flash once
+  workflow  How far along is restoration?           6 ordered stages              stage strip, hot stages pulse by heat
+  rankings  Which feeder / substation / district?   rankings                      horizontal bars (feeder bars on a fixed % scale)
+-->
+<style>
+:root {
+  --bg: #050b15; --bg-2: #0a1526;
+  --panel: rgba(9, 18, 32, .88);
+  --line: rgba(120, 170, 220, .14); --line-2: rgba(120, 170, 220, .26);
+  --text: #e6f0fa; --dim: #8195aa; --faint: #56697d;
+  --ok: #2fe6a6; --in: #c4f04d; --vi: #a78bfa; --nt: #c3d0de;
+  --p1: #ff4d5e; --p2: #ff7a1a; --p3: #f5b13a; --p4: #5b8def;
+  --hud: 'Chakra Petch', 'DIN Alternate', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --ui: Inter, 'SF Pro Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --gap: clamp(8px, 1.1vh, 14px);
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: radial-gradient(120% 90% at 50% 0%, var(--bg-2), var(--bg) 60%); color: var(--text); font: 400 14px/1.4 var(--ui); }
+body::after {
+  content: ''; position: fixed; inset: -15%; z-index: -1; pointer-events: none;
+  background: radial-gradient(36% 30% at 18% 30%, color-mix(in srgb, var(--in) 4%, transparent), transparent 70%), radial-gradient(34% 30% at 82% 72%, color-mix(in srgb, var(--vi) 5%, transparent), transparent 70%);
+  animation: db-aurora 36s ease-in-out infinite alternate;
+}
+button { font: inherit; color: inherit; }
+.db-app { display: flex; flex-direction: column; gap: var(--gap); padding: clamp(8px, 1.3vh, 16px) clamp(10px, 1.2vw, 22px); min-height: 100vh; }
+
+/* ── head ─────────────────────────────────────────────────────────────── */
+.db-head { position: relative; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.db-head h1 { margin: 0; display: flex; align-items: center; gap: 10px; font: 700 clamp(.9rem, 1.9vh, 1.15rem)/1.2 var(--hud); letter-spacing: .14em; text-transform: uppercase; }
+.db-zone { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--in); }
+.db-zone::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--in); animation: db-ping 2s ease-out infinite; }
+.db-src { font: 500 .74rem/1.3 var(--mono); color: var(--dim); }
+.db-demo { font: 600 .62rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--p3); padding: 4px 7px; border-radius: 5px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p3) 45%, transparent); }
+.gx-scope { font: 600 .62rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); }
+.db-stamp { margin-left: auto; font: 500 .72rem/1.3 var(--mono); color: var(--faint); white-space: nowrap; }
+.db-refresh { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; pointer-events: none; }
+.db-refresh i { display: block; height: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, color-mix(in srgb, var(--in) 12%, transparent), var(--in)); }
+.db-refresh.is-run i { animation: db-fill var(--poll, 30s) linear both; }
+
+/* ── alarm: the loudest thing on the board, and still flat ─────────────── */
+.gx-alarm { flex: none; display: flex; align-items: center; gap: 4px 14px; min-width: 0; padding: clamp(4px, .7vh, 8px) 8px clamp(4px, .7vh, 8px) 12px; border-radius: 10px; background: color-mix(in srgb, var(--p1) 13%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--p1) 50%, transparent); font-size: clamp(.66rem, 1.3vh, .84rem); }
+.gx-alarm[hidden] { display: none; }
+.gx-alarm.is-in { animation: gx-slide .5s var(--ease-out) both; }
+.gx-alarm-k { --c: var(--p1); flex: none; display: inline-flex; align-items: center; gap: 8px; font: 700 .86em/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--p1); }
+.gx-alarm .gx-link { flex: none; color: var(--text); font-weight: 600; border-bottom-color: color-mix(in srgb, var(--p1) 55%, transparent); }
+.gx-alarm-items { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px 12px; overflow: hidden; white-space: nowrap; }
+.gx-alarm-i { flex: none; padding: 2px 6px; border: 0; border-radius: 5px; background: rgba(255, 255, 255, .04); color: var(--dim); font: 500 .92em/1.3 var(--mono); cursor: pointer; }
+.gx-alarm-i b { color: var(--text); font-weight: 600; }
+.gx-alarm-i:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
+.gx-alarm-i:focus-visible { outline: 2px solid var(--in); outline-offset: 1px; }
+.gx-ack { flex: none; padding: 4px 10px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--p1) 55%, transparent); background: none; color: var(--text); font: 600 .78em/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.gx-ack:hover { background: color-mix(in srgb, var(--p1) 16%, transparent); }
+@keyframes gx-slide { from { opacity: 0; transform: translateY(-8px); } }
+
+/* ── board grid ───────────────────────────────────────────────────────── */
+.db-board { display: grid; gap: var(--gap); grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-areas:
+    'gg gg gg gg gg gg gg gg gg gg gg gg'
+    'am am am am am tl tl tl tl fd fd fd'
+    'st st st st st st st st st st st st'
+    'r1 r1 r1 r1 r2 r2 r2 r2 r3 r3 r3 r3'; }
+.db-panel { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: clamp(8px, 1.2vh, 14px) clamp(12px, 1vw, 16px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.db-ph { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin-bottom: clamp(4px, .8vh, 10px); min-width: 0; }
+.db-ph h2 { margin: 0; font: 600 clamp(.74rem, 1.45vh, .9rem)/1.3 var(--ui); white-space: nowrap; }
+.db-ph-r { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.db-ph small { font: 500 clamp(.6rem, 1.12vh, .74rem)/1.3 var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.db-more { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255, 255, 255, .02); color: var(--dim); font: 600 .64rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; transition: color .2s ease, border-color .2s ease, background-color .2s ease; }
+.db-panel:hover .db-more, .db-more:hover { color: var(--text); border-color: color-mix(in srgb, var(--in) 45%, transparent); background: color-mix(in srgb, var(--in) 10%, transparent); }
+.db-chev { width: 12px; height: 12px; transition: transform .2s ease; }
+.db-panel:hover .db-more .db-chev { transform: translateX(2px); }
+
+/* every number opens its details */
+.is-click, .is-card { cursor: pointer; transition: border-color .25s ease, box-shadow .3s ease, transform .25s ease, background-color .25s ease; }
+.db-tile.is-card:hover, .db-hero.is-card:hover { border-color: var(--line-2); box-shadow: 0 14px 30px -24px rgba(0, 0, 0, .9); transform: translateY(-1px); }
+/* a card is not a button: its background opens on click, and one real button carries its main number */
+.gx-main { display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.db-go { position: absolute; top: 9px; right: 9px; z-index: 2; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; color: var(--dim); background: rgba(255, 255, 255, .04); opacity: 0; transform: translateX(-3px); transition: opacity .2s ease, transform .2s ease; pointer-events: none; }
+.db-go .db-chev { width: 11px; height: 11px; }
+.is-click:hover > .db-go, .is-click:focus-visible > .db-go, .is-card:hover > .db-go, .is-card:focus-within > .db-go { opacity: 1; transform: none; color: var(--text); }
+.is-click:focus-visible, .gx-main:focus-visible, .gx-ack:focus-visible, .db-more:focus-visible, .gx-link:focus-visible, .gx-flag:focus-visible, .gx-hchip:focus-visible, .gx-leg:focus-visible, .db-tm-cap:focus-visible, .db-tm-tile:focus-visible, .dt :focus-visible { outline: 2px solid var(--in); outline-offset: 1px; }
+
+/* inline links and act-now flags inside cards */
+.gx-link { display: inline; padding: 0; border: 0; background: none; color: var(--dim); font: inherit; cursor: pointer; border-bottom: 1px dotted var(--line-2); }
+.gx-link b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+.gx-link:hover { color: var(--text); border-bottom-color: var(--in); }
+.gx-flag { --c: var(--p1); display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px 1px 5px; border: 0; border-radius: 5px; cursor: pointer; font: 700 .92em/1.35 var(--mono); letter-spacing: .03em; text-transform: uppercase; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); vertical-align: baseline; white-space: nowrap; }
+.gx-flag b { font-weight: 700; }
+.gx-flag:hover { background: color-mix(in srgb, var(--c) 22%, transparent); }
+.db-beat { position: relative; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.db-beat::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--c); animation: db-ping 1.6s ease-out infinite; }
+
+/* ── hero: share of customers with supply ─────────────────────────────── */
+.db-gauges { grid-area: gg; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--gap); }
+.db-hero { --c: var(--ok); position: relative; overflow: hidden; display: flex; align-items: center; gap: clamp(10px, 1.2vw, 22px); min-width: 0; padding: clamp(8px, 1.3vh, 16px) clamp(14px, 1.3vw, 24px) clamp(8px, 1.3vh, 16px) clamp(16px, 1.5vw, 26px); border-radius: 16px; background: var(--panel); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03), 0 24px 60px -30px rgba(0, 0, 0, .9); }
+.db-hero.tone-p1 { --c: var(--p1); } .db-hero.tone-p2 { --c: var(--p2); } .db-hero.tone-p3 { --c: var(--p3); } .db-hero.tone-ok { --c: var(--ok); }
+.db-hero::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 3px; background: var(--c); }
+.db-hero::after { content: ''; position: absolute; inset: -40% auto auto -20%; width: 70%; height: 180%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 7%, transparent), transparent 70%); }
+.gx-wave-box { position: absolute; left: 0; right: 0; bottom: 0; height: 56%; overflow: hidden; pointer-events: none; z-index: 0; color: var(--c); opacity: .12; -webkit-mask-image: linear-gradient(90deg, transparent 34%, #000 52%, #000 70%, transparent 88%); mask-image: linear-gradient(90deg, transparent 34%, #000 52%, #000 70%, transparent 88%); }
+.gx-wave { position: absolute; left: 0; top: 0; width: 200%; height: 100%; animation: gx-wave 18s linear infinite; }
+.gx-wave path { fill: none; stroke: currentColor; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.gx-wave path:nth-child(2) { opacity: .6; } .gx-wave path:nth-child(3) { opacity: .35; }
+.db-hero-text { position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; }
+.db-k { display: block; font: 600 clamp(.58rem, 1.1vh, .72rem)/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.db-big { display: block; margin: clamp(2px, .4vh, 6px) 0 clamp(2px, .3vh, 4px); font: 700 clamp(2rem, min(7.2vh, 3.9vw), 4.6rem)/1 var(--hud); letter-spacing: .01em; color: var(--c); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-big small { font-size: .48em; margin-left: .08em; opacity: .78; }
+.gx-hero-line { display: block; font: 500 clamp(.6rem, 1.18vh, .78rem)/1.35 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: clamp(3px, .6vh, 7px); }
+.gx-hero-line b { color: var(--text); font-weight: 600; }
+.db-hero-sub { display: flex; flex-wrap: wrap; gap: 3px 6px; font-size: clamp(.62rem, 1.2vh, .8rem); color: var(--dim); }
+.gx-hchip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, .03); color: var(--dim); font: 500 1em/1.3 var(--mono); cursor: pointer; transition: background-color .2s ease, color .2s ease; }
+.gx-hchip i { width: 8px; height: 8px; border-radius: 2px; background: var(--c); }
+.gx-hchip b { color: var(--text); font-weight: 600; }
+.gx-hchip:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+.db-ring { position: relative; z-index: 1; flex: none; width: clamp(68px, 14.5vh, 146px); height: auto; margin-right: clamp(2px, .6vw, 12px); overflow: visible; }
+.db-ring-track { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 9; }
+.db-ring-seg { fill: none; stroke-width: 9; transition: stroke-dasharray 1s var(--ease-out), stroke-dashoffset 1s var(--ease-out); }
+.gx-ring-track { fill: none; stroke: rgba(255, 255, 255, .06); stroke-width: 3; }
+.gx-ring-ok { fill: none; stroke: var(--ok); stroke-width: 3; opacity: .9; }
+.gx-ring-gap { fill: none; stroke: var(--c); stroke-width: 5; }
+.db-ring-halo { fill: none; stroke: var(--c); stroke-width: 1; stroke-dasharray: 2 7; opacity: .22; transform-box: view-box; transform-origin: 60px 60px; animation: db-spin 60s linear infinite reverse; }
+.db-orbit { transform-box: view-box; transform-origin: 60px 60px; animation: db-spin 7s linear infinite; }
+.db-orbit circle { fill: var(--text); }
+.gx-ring-lbl { font: 600 7.5px var(--mono); letter-spacing: .12em; fill: var(--faint); text-anchor: middle; }
+
+/* ── KPI tiles ────────────────────────────────────────────────────────── */
+.db-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--gap); min-width: 0; }
+.db-tile { --c: var(--line-2); position: relative; min-width: 0; display: flex; flex-direction: column; padding: clamp(7px, 1.2vh, 14px) clamp(9px, .9vw, 15px); border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.db-tile::before { content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 2px; border-radius: 2px; background: var(--c); }
+.tone-p1 { --c: var(--p1); } .tone-p2 { --c: var(--p2); } .tone-p3 { --c: var(--p3); } .tone-p4 { --c: var(--p4); }
+.tone-in { --c: var(--in); } .tone-vi { --c: var(--vi); } .tone-ok { --c: var(--ok); } .tone-nt { --c: var(--nt); }
+.db-tile-k { display: block; font: 600 clamp(.56rem, 1.08vh, .7rem)/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-tile-v { display: block; margin: clamp(2px, .5vh, 6px) 0 clamp(2px, .4vh, 4px); font: 700 clamp(1.35rem, 4.3vh, 2.9rem)/1.05 var(--hud); color: var(--c); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.db-tile-s { font-size: clamp(.6rem, 1.12vh, .74rem); line-height: 1.45; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-tile-s > b { color: var(--text); font-family: var(--mono); font-weight: 600; }
+.db-tile-bar { position: relative; margin-top: auto; padding-top: 6px; height: 4px; box-sizing: content-box; }
+.db-tile-bar::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, .06); }
+.db-tile-bar > i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 3px; background: var(--c); transform: scaleX(0); transform-origin: left; transition: transform 1.2s var(--ease-out); }
+.gx-mix { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; display: flex; gap: 2px; border-radius: 3px; overflow: hidden; }
+.gx-mix i { height: 100%; background: var(--c); }
+
+/* ── treemap ──────────────────────────────────────────────────────────── */
+.db-map { grid-area: am; }
+.db-tm-body { position: relative; flex: 1 1 auto; min-height: 200px; }
+.db-tm-tile { --c: var(--p4); --fs: 18px; position: absolute; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 9px 9px; overflow: hidden; text-align: left; cursor: pointer; color: var(--text); border-radius: 8px; border: 1px solid color-mix(in srgb, var(--c) 30%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 15%, #0c1524), color-mix(in srgb, var(--c) 8%, #0a121f)); transition: background-color .25s ease, border-color .25s ease; }
+.db-tm-tile:hover, .db-tm-tile:focus-visible, .db-tm-tile.is-spot { z-index: 2; border-color: color-mix(in srgb, var(--c) 85%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 23%, #0c1524), color-mix(in srgb, var(--c) 12%, #0a121f)); }
+.db-tm-name { max-width: 100%; font-size: clamp(.6rem, 1.15vh, .78rem); font-weight: 600; line-height: 1.25; color: rgba(230, 240, 250, .92); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.db-tm-n { font: 700 var(--fs)/1 var(--hud); color: color-mix(in srgb, var(--c) 55%, #fff); font-variant-numeric: tabular-nums; }
+.gx-tm-sub { font: 500 clamp(.54rem, 1vh, .66rem)/1.2 var(--mono); color: var(--dim); white-space: nowrap; }
+.db-tm-mix { position: absolute; left: 9px; right: 9px; bottom: 5px; height: 3px; display: flex; gap: 1px; border-radius: 2px; overflow: hidden; }
+.db-tm-tile.is-small { padding: 4px 6px 7px; justify-content: center; }
+.db-tm-tile.is-small .db-tm-name { -webkit-line-clamp: 1; font-size: .58rem; }
+.db-tm-tile.is-small .gx-tm-sub, .db-tm-tile.is-tiny .gx-tm-sub, .db-tm-tile.is-tiny .db-tm-name { display: none; }
+.db-tm-tile.is-tiny { padding: 3px 5px 6px; justify-content: center; }
+.db-tm-tile.is-tiny .db-tm-mix { display: none; }
+.db-tm-tile.is-micro { padding: 0; }
+.db-tm-tile.is-micro > * { display: none; }
+.db-tm-tile.is-rest { border-style: dashed; background: repeating-linear-gradient(135deg, rgba(129, 149, 170, .07) 0 6px, transparent 6px 12px), rgba(10, 19, 33, .8); }
+.db-tm-cap { flex: none; display: flex; flex-wrap: nowrap; align-items: center; gap: 0 8px; height: clamp(20px, 2.7vh, 28px); overflow: hidden; white-space: nowrap; margin-top: 6px; padding: 2px 4px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: pointer; font-size: clamp(.62rem, 1.18vh, .78rem); color: var(--dim); }
+.db-tm-cap:hover { background: rgba(255, 255, 255, .03); }
+.db-tm-cap > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.db-tm-cap b { color: var(--text); font-family: var(--hud); font-size: 1.1em; }
+
+/* ── load curve ───────────────────────────────────────────────────────── */
+.db-trend { grid-area: tl; }
+.db-legend { flex: none; display: flex; flex-wrap: wrap; gap: 0 4px; margin: -2px 0 4px -4px; font: 600 clamp(.58rem, 1.08vh, .7rem)/1.3 var(--mono); color: var(--dim); }
+.gx-leg { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px; border: 0; border-radius: 5px; background: none; color: var(--dim); font: inherit; cursor: pointer; }
+.gx-leg:hover { color: var(--text); background: rgba(255, 255, 255, .04); }
+.gx-leg b { color: var(--text); }
+.gx-sw-a { width: 14px; height: 3px; border-radius: 2px; background: var(--in); }
+.gx-sw-f { width: 14px; height: 0; border-top: 2px dashed var(--vi); }
+.db-tl-body { position: relative; flex: 1 1 auto; min-height: 130px; overflow: hidden; cursor: pointer; }
+.db-tl-body::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 7%; pointer-events: none; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--in) 7%, transparent), transparent); animation: db-scan 7s linear infinite; }
+.db-tl-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.db-tl-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; vector-effect: non-scaling-stroke; }
+.db-tl-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.gx-fc { fill: none; stroke: var(--vi); stroke-width: 1.6; stroke-dasharray: 5 4; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: .9; }
+.gx-ahead { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(255, 255, 255, .025); border-left: 1px dashed rgba(230, 240, 250, .28); pointer-events: none; }
+.gx-ahead span { position: absolute; top: 3px; left: 6px; font: 600 .58rem/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--in); }
+.gx-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--in); pointer-events: none; }
+.gx-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--in); animation: db-ping 1.8s ease-out infinite; }
+.db-tl-y { position: absolute; left: 2px; font: 500 .6rem/1 var(--mono); color: var(--faint); pointer-events: none; transform: translateY(2px); }
+.db-tl-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(230, 240, 250, .45); pointer-events: none; }
+.db-tl-tip { position: absolute; top: 4px; z-index: 2; min-width: 136px; padding: 6px 8px; border-radius: 8px; background: rgba(6, 12, 22, .95); border: 1px solid var(--line-2); font: 500 .7rem/1.45 var(--mono); color: var(--dim); pointer-events: none; box-shadow: 0 10px 30px -10px #000; }
+.db-tl-tip b { color: var(--text); }
+.db-tl-x { position: relative; flex: none; height: 1.3em; margin-top: 4px; font: 500 .62rem/1.2 var(--mono); color: var(--faint); }
+.db-tl-x span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+
+/* ── event feed ───────────────────────────────────────────────────────── */
+.db-feedp { grid-area: fd; }
+.db-live { display: inline-flex; align-items: center; gap: 6px; font: 700 .64rem/1 var(--mono); letter-spacing: .14em; color: var(--in); }
+.db-live::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--in); animation: db-blink 1.2s steps(2, start) infinite; }
+.db-feed { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+.db-feed > [hidden], .db-rank > [hidden] { display: none; }
+.db-fi { --c: var(--p4); position: relative; flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: clamp(3px, .6vh, 6px) 6px clamp(3px, .6vh, 6px) 8px; border-radius: 8px; cursor: pointer; transition: background-color .3s ease; }
+.db-fi::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--c); opacity: .75; }
+.db-fi:hover { background: rgba(255, 255, 255, .04); }
+.db-fi:focus-visible { outline: 2px solid var(--in); outline-offset: -1px; }
+.db-fi.is-new { animation: db-in .7s var(--ease-out) both, db-flash 2.4s ease-out .2s; }
+.db-fi-t { font-size: clamp(.64rem, 1.22vh, .8rem); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-fi-m { font: 500 clamp(.56rem, 1.02vh, .68rem)/1.4 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-fi-r { font: 500 clamp(.56rem, 1vh, .66rem)/1.25 var(--mono); color: var(--dim); white-space: nowrap; text-align: right; }
+.db-pill { --c: var(--p4); flex: none; display: inline-grid; place-items: center; min-width: 38px; padding: 2px 5px; border-radius: 5px; font: 700 .62rem/1 var(--mono); letter-spacing: .03em; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); }
+
+/* ── restoration workflow ─────────────────────────────────────────────── */
+.db-stages { grid-area: st; padding-bottom: clamp(6px, .9vh, 10px); }
+.db-st-row { --stn: clamp(.95rem, 2.5vh, 1.55rem); position: relative; display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); align-items: start; column-gap: 6px; }
+.db-st-line { position: absolute; left: calc(50% / var(--n, 6)); right: calc(50% / var(--n, 6)); top: calc(var(--stn) + 12px); height: 2px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.db-st-line i { position: absolute; top: 0; bottom: 0; width: 12%; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--in) 65%, transparent), transparent); animation: db-run 5s cubic-bezier(.45, 0, .55, 1) infinite; }
+.db-st { --heat: 0; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center; border-radius: 8px; padding: 0 4px 2px; }
+.gx-st-main { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.db-st-n { font: 700 var(--stn)/1 var(--hud); color: var(--faint); font-variant-numeric: tabular-nums; }
+.db-st-node { position: relative; z-index: 1; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: #0a1321; border: 1.5px solid var(--line-2); }
+.db-st-node i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
+.db-st-l { max-width: 100%; font: 600 clamp(.62rem, 1.3vh, .82rem)/1.2 var(--ui); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gx-st-s { max-width: 100%; font: 500 clamp(.54rem, 1.02vh, .68rem)/1.3 var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gx-st-s b { color: var(--dim); font-weight: 600; }
+.db-st .gx-flag { font-size: clamp(.52rem, .95vh, .64rem); }
+.db-st.is-hot .db-st-n { color: color-mix(in srgb, var(--p2) calc(30% + var(--heat) * 70%), var(--p3)); }
+.db-st.is-hot .db-st-node { border-color: var(--p2); box-shadow: 0 0 0 calc(2px + var(--heat) * 2px) rgba(255, 122, 26, .14); animation: db-pulse calc(3.2s - var(--heat) * 1.2s) ease-in-out infinite; }
+.db-st.is-hot .db-st-node i { background: var(--p2); }
+.db-st.is-hot .db-st-l, .db-st.is-done .db-st-l { color: var(--text); }
+.db-st.is-hot .gx-st-s b { color: var(--text); }
+.db-st.is-done .db-st-n { color: var(--ok); }
+.db-st.is-done .db-st-node { border-color: var(--ok); }
+.db-st.is-done .db-st-node i { background: var(--ok); }
+.db-st:hover .db-st-l { color: var(--in); }
+
+/* ── rankings ─────────────────────────────────────────────────────────── */
+.db-r1 { grid-area: r1; } .db-r2 { grid-area: r2; } .db-r3 { grid-area: r3; }
+.db-rank { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.db-rk { --c: var(--p4); flex: none; display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(40px, .75fr) 48px; align-items: center; column-gap: 8px; padding: clamp(2px, .45vh, 5px) 4px; border-radius: 7px; cursor: pointer; transition: background-color .3s ease; }
+.db-rk:hover { background: rgba(255, 255, 255, .04); }
+.db-rk-i { font: 600 .62rem/1 var(--mono); color: var(--faint); text-align: right; }
+.db-rk-name { min-width: 0; font-size: clamp(.62rem, 1.18vh, .78rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-rk-name small { margin-left: 6px; font: 500 .82em var(--mono); color: var(--faint); }
+.db-rk-bar { position: relative; height: clamp(6px, 1vh, 9px); border-radius: 5px; background: rgba(255, 255, 255, .05); overflow: hidden; }
+.db-rk-bar > i { position: absolute; inset: 0; border-radius: 5px; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 45%, transparent), color-mix(in srgb, var(--c) 85%, transparent)); transform: scaleX(0); transform-origin: left; transition: transform 1s var(--ease-out); }
+.gx-tick { position: absolute; top: 0; bottom: 0; width: 1px; z-index: 1; background: rgba(230, 240, 250, .38); }
+.db-rk-v { font: 700 clamp(.72rem, 1.6vh, 1rem)/1 var(--hud); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.db-none { color: var(--dim); font-size: .8rem; padding: 6px 2px; list-style: none; }
+
+/* ── entering (first view only) ───────────────────────────────────────── */
+.db-board.is-enter .db-hero, .db-board.is-enter .db-panel { animation: db-rise .75s var(--ease-out) both; }
+.db-board.is-enter .db-panel { animation-delay: .2s; }
+.db-board.is-enter .db-tile { animation: db-rise .7s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.db-board.is-enter .db-tm-tile { animation: db-grow .7s var(--ease-out) both; animation-delay: calc(.3s + var(--i, 0) * 60ms); }
+.db-board.is-enter .db-tl-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: db-draw 1.6s cubic-bezier(.4, 0, .2, 1) .5s both; }
+.db-board.is-enter .db-tl-area, .db-board.is-enter .gx-fc { animation: db-fade 1.2s ease .9s both; }
+.db-board.is-enter .db-fi, .db-board.is-enter .db-rk { animation: db-in .5s ease-out both; animation-delay: calc(.35s + var(--i, 0) * 45ms); }
+.db-board.is-enter .db-st { animation: db-rise .5s ease-out both; animation-delay: calc(.3s + var(--i, 0) * 50ms); }
+
+@keyframes db-rise { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes db-grow { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+@keyframes db-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+@keyframes db-fade { from { opacity: 0; } }
+@keyframes db-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes db-draw { to { stroke-dashoffset: 0; } }
+@keyframes db-spin { to { transform: rotate(360deg); } }
+@keyframes db-ping { 0% { transform: scale(1); opacity: .85; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+@keyframes gx-wave { to { transform: translateX(-50%); } }
+@keyframes db-scan { from { transform: translateX(-100%); } to { transform: translateX(1430%); } }
+@keyframes db-run { from { left: -12%; } to { left: 100%; } }
+@keyframes db-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes db-blink { to { visibility: hidden; } }
+@keyframes db-flash { from { background: color-mix(in srgb, var(--c) 28%, transparent); box-shadow: inset 0 0 0 1px var(--c); } to { background: transparent; box-shadow: inset 0 0 0 1px transparent; } }
+@keyframes db-aurora { from { transform: translate(-4%, -3%) scale(1); } to { transform: translate(4%, 3%) scale(1.08); } }
+
+/* ── detail window ────────────────────────────────────────────────────── */
+.dt-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(2, 6, 12, .62); }
+.dt { position: fixed; z-index: 41; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(980px, calc(100vw - 32px)); height: min(84vh, 760px); display: flex; flex-direction: column; border-radius: 16px; background: #0a1322; border: 1px solid var(--line-2); box-shadow: 0 40px 90px -30px #000; overflow: hidden; animation: db-pop .22s var(--ease-out); }
+@keyframes db-pop { from { opacity: 0; transform: translate(-50%, -48%) scale(.985); } }
+.dt[hidden], .dt-scrim[hidden] { display: none; }
+.dt-head { position: relative; flex: none; padding: 14px 52px 10px 18px; border-bottom: 1px solid var(--line); }
+.dt-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; font: 600 .66rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.dt-crumbs button { background: none; border: 0; padding: 2px 4px; border-radius: 4px; color: var(--dim); cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.dt-crumbs button:hover { color: var(--text); }
+.dt-crumbs [aria-current] { color: var(--text); padding: 2px 4px; }
+.dt h2 { margin: 0; font: 700 1.15rem/1.25 var(--ui); }
+.dt-kicker { margin: 3px 0 0; color: var(--dim); font-size: .8rem; }
+.dt-x { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--dim); cursor: pointer; font-size: 1.1rem; line-height: 1; }
+.dt-x:hover { color: var(--text); border-color: var(--line-2); }
+.dt-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+.dt-q { flex: 1 1 320px; min-width: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .03); color: var(--text); font: 500 .86rem/1.2 var(--mono); }
+.dt-q[hidden] { display: none; }
+.dt-q::placeholder { color: var(--faint); }
+.dt-count { font: 600 .74rem/1.4 var(--mono); color: var(--dim); }
+.dt-count b { color: var(--text); font-family: var(--hud); font-size: 1.1rem; }
+.dt-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 10px 14px; }
+.dt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dt-row { --c: var(--p4); display: grid; grid-template-columns: 54px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.dt-row:hover { background: rgba(255, 255, 255, .04); }
+.dt-row .db-pill { justify-self: start; }
+.dt-row-t { font-weight: 600; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-row-m { font: 500 .72rem/1.4 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dt-row-r { font: 500 .72rem/1.3 var(--mono); color: var(--dim); text-align: right; white-space: nowrap; }
+.dt-grow { --c: var(--in); display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(80px, .6fr) 70px; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; cursor: pointer; }
+.dt-grow:hover { background: rgba(255, 255, 255, .04); }
+.dt-mark { background: color-mix(in srgb, var(--in) 24%, transparent); color: var(--text); border-radius: 3px; padding: 0 1px; }
+.dt-more { display: block; margin: 10px auto 0; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: none; color: var(--dim); cursor: pointer; font: 600 .7rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dt-more:hover { color: var(--text); }
+.dt-empty { padding: 26px 10px; text-align: center; color: var(--dim); }
+.dt-rec { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 18px; margin: 0; padding: 10px 8px; font-size: .86rem; }
+.dt-rec dt { color: var(--dim); font: 600 .7rem/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.dt-rec dd { margin: 0; }
+.dt-rel { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+.dt-rel button { padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .02); color: var(--text); cursor: pointer; font: 500 .74rem/1 var(--mono); }
+.dt-rel button:hover { border-color: color-mix(in srgb, var(--in) 50%, transparent); }
+.dt-help { padding: 0 18px 8px; font: 500 .66rem/1.5 var(--mono); color: var(--faint); }
+.dt-help[hidden] { display: none; }
+.dt-help code { color: var(--dim); }
+
+/* ── one screen on a wide landscape display ───────────────────────────── */
+@media (min-width: 1100px) and (min-height: 600px) and (orientation: landscape) {
+  body { height: 100vh; height: 100dvh; overflow: hidden; }
+  .db-app { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  .db-board { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1.5fr) auto minmax(0, 1fr); }
+  .db-tm-body, .db-tl-body { min-height: 0; }
+}
+@media (max-width: 1100px) {
+  .db-board { grid-template-areas: 'gg gg gg gg gg gg gg gg gg gg gg gg' 'am am am am am am am am am am am am' 'tl tl tl tl tl tl fd fd fd fd fd fd' 'st st st st st st st st st st st st' 'r1 r1 r1 r1 r1 r1 r1 r1 r1 r1 r1 r1' 'r2 r2 r2 r2 r2 r2 r3 r3 r3 r3 r3 r3'; }
+  .db-gauges { grid-template-columns: 1fr; }
+  .db-tm-body { min-height: 300px; }
+  .db-tl-body { min-height: 200px; }
+  .db-feed { max-height: 360px; }
+}
+@media (max-width: 700px) {
+  .db-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'gg' 'am' 'tl' 'fd' 'st' 'r1' 'r2' 'r3'; }
+  .db-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .db-ring { width: 88px; }
+  .db-big { font-size: 2.5rem; }
+  .db-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .db-tl-body { min-height: 180px; }
+  .db-st-row { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; }
+  .db-st-line { display: none; }
+  .db-stamp { margin-left: 0; }
+  .dt { width: 100vw; height: 100dvh; border-radius: 0; }
+  .dt-row { grid-template-columns: 50px minmax(0, 1fr); }
+  .dt-row-r { display: none; }
+  .dt-grow { grid-template-columns: 24px minmax(0, 1fr) 64px; }
+  .dt-grow .db-rk-bar { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .db-tl-body::after, .db-st-line i { display: none; }
+  .db-refresh i { transform: scaleX(1); opacity: .35; }
+}
+</style>
+</head>
+<body>
+<div class="db-app">
+  <header class="db-head">
+    <h1><span class="db-zone" aria-hidden="true"></span>Grid operations</h1>
+    <span class="db-src">Meridian Power · distribution control room</span>
+    <span class="db-demo" title="Every number on this board is generated in the page">Demo data</span>
+    <span class="gx-scope" title="Hero, tiles, treemap and workflow show the network now; events and restoration times cover the last 24 h">Now · events 24 h</span>
+    <span class="db-stamp" id="stamp" aria-live="off"></span>
+    <div class="db-refresh" id="refresh" aria-hidden="true"><i></i></div>
+  </header>
+  <div class="gx-alarm" id="alarm" role="region" aria-label="Act-now alarms" hidden></div>
+  <main class="db-board" id="board" aria-label="Grid operations board"></main>
+</div>
+
+<div class="dt-scrim" id="dtScrim" hidden></div>
+<section class="dt" id="dt" role="dialog" aria-modal="true" aria-labelledby="dtTitle" hidden>
+  <header class="dt-head">
+    <nav class="dt-crumbs" id="dtCrumbs" aria-label="Detail trail"></nav>
+    <h2 id="dtTitle"></h2>
+    <p class="dt-kicker" id="dtKicker"></p>
+    <button class="dt-x" id="dtClose" type="button" aria-label="Close details" title="Close (Esc)">&times;</button>
+  </header>
+  <div class="dt-tools">
+    <input class="dt-q" id="dtQ" type="search" autocomplete="off" spellcheck="false" aria-label="Search these details" placeholder="Search…">
+    <span class="dt-count" id="dtCount" aria-live="polite"></span>
+  </div>
+  <div class="dt-help" id="dtHelp"></div>
+  <div class="dt-body" id="dtBody"></div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── settings ─────────────────────────────────────────────────────────── */
+  var POLL_MS = 30000;      // data refresh; the header line runs for exactly this long
+  var SPOT_MS = 3400;       // spotlight step over the biggest causes
+  // demo only: network changes arrive at the rate of the last 3 h of generated history (see nextChange)
+  var ENTER_MS = 2600;      // entrance choreography; played once, never on refresh
+  var PAGE = 60;            // detail rows per page
+  var MAJOR_CUST = 1000;    // unplanned outage with this many customers off = act now (red)
+  var HOT_PCT = 90, OVER_PCT = 100;   // feeder load as % of rating; 100 %+ = act now (red)
+  var TARGET_MIN = 120;     // restoration target for unplanned outages
+  var MIN = 60000, HOUR = 3600e3, DAY = 86400e3, SLOT = 15 * MIN;
+  var STAGES = ['Reported', 'Crew assigned', 'En route', 'On site', 'Isolating', 'Restored'];
+  var CREW_AT = { 1: 'assigned', 2: 'en route', 3: 'on site', 4: 'isolating' };
+  var CLASSES = ['major', 'unplanned', 'planned'];
+  var CLASS = {
+    major: { label: 'Major', pill: 'MAJOR', c: 'var(--p1)' },
+    unplanned: { label: 'Unplanned', pill: 'FAULT', c: 'var(--p2)' },
+    planned: { label: 'Planned', pill: 'PLAN', c: 'var(--p4)' }
+  };
+  var REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function still() { return Boolean(REDUCED && REDUCED.matches); }
+
+  /* ── demo data: deterministic (seeded), shaped like a SCADA/OMS feed ──── */
+  var DEMO = (function () {
+    var seed = 20261215;
+    function rnd() { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+    function between(a, b) { return a + rnd() * (b - a); }
+    function int(a, b) { return Math.floor(between(a, b + 1)); }
+    function pick(list) { return list[Math.floor(rnd() * list.length)]; }
+    function wpick(list, w) { var s = 0, i; for (i = 0; i < list.length; i++) s += w(list[i]); var r = rnd() * s; for (i = 0; i < list.length; i++) { r -= w(list[i]); if (r <= 0) return list[i]; } return list[list.length - 1]; }
+    function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+    function r1(v) { return Math.round(v * 10) / 10; }
+
+    // [district, customers, storm exposure] · every name is invented
+    var DISTRICTS = [['Quillhaven', 68240, 1], ['Larkreach', 41870, 1], ['Brindlemoor', 57310, 3], ['Vellow Bay', 39920, 2.6], ['Corrandale', 48650, 1.2],
+      ['Serenmoor', 33180, 2.2], ['Mardle Cross', 52460, 1], ['Oxtarn', 29770, 1.8], ['Pellwick', 41160, 1.1]];
+    var TOTAL = DISTRICTS.reduce(function (s, d) { return s + d[1]; }, 0);
+    // [code, substation, district, feeders, RTU address]
+    var SUBS = [['QHV', 'Quillhaven Primary', 0, 7, '10.40.1.11'], ['QHE', 'Quillhaven East', 0, 6, '10.40.1.12'], ['LRK', 'Larkreach', 1, 6, '10.40.2.11'], ['LRW', 'Larkreach West', 1, 4, '10.40.2.12'],
+      ['BRN', 'Brindlemoor North', 2, 6, '10.40.3.11'], ['BRS', 'Brindlemoor South', 2, 5, '10.40.3.12'], ['VBH', 'Vellow Bay Harbour', 3, 6, '10.40.4.11'], ['CRD', 'Corrandale', 4, 7, '10.40.5.11'],
+      ['SRM', 'Serenmoor', 5, 6, '10.40.6.11'], ['MDX', 'Mardle Cross', 6, 7, '10.40.7.11'], ['MDW', 'Mardle Wharf', 6, 5, '10.40.7.12'], ['OXT', 'Oxtarn', 7, 6, '10.40.8.11'],
+      ['PLW', 'Pellwick', 8, 6, '10.40.9.11'], ['PNO', 'Pellwick North', 8, 4, '10.40.9.12']];
+    var SUBNAME = {}; SUBS.forEach(function (s) { SUBNAME[s[0]] = s[1]; });
+    // [key, label, weight in a storm]
+    var CAUSES = [['veg', 'Vegetation', 26], ['equip', 'Equipment failure', 20], ['weather', 'Weather', 21], ['third', 'Third-party damage', 6], ['animal', 'Animal contact', 5],
+      ['overload', 'Overload', 3], ['unk', 'Under investigation', 6], ['plan', 'Planned work', 0]];
+    var DETAIL = { veg: ['tree on line', 'branch contact', 'tree on line'], equip: ['cable fault', 'transformer failure', 'switchgear fault', 'conductor failure', 'insulator failure'],
+      weather: ['wind', 'wind', 'lightning', 'wind-blown debris'], third: ['excavation dig-in', 'vehicle strike', 'scaffold contact'], animal: ['bird contact', 'animal in substation'],
+      overload: ['protection operated on overload'], unk: ['line patrol in progress'], plan: ['maintenance', 'pole replacement', 'switchgear upgrade', 'new connection'] };
+    var CAUSE = {}; CAUSES.forEach(function (c) { CAUSE[c[0]] = c[1]; });
+    var UNPL = CAUSES.filter(function (c) { return c[0] !== 'plan'; });
+    var HOTSET = { 'BRS-F02': [104.2, 'Carrying load transferred from BRN-F03'], 'MDX-F05': [101.3, 'Back-feeding MDW-F01 during planned work'], 'QHV-F01': [96.8, ''], 'OXT-F01': [95.1, ''],
+      'CRD-F04': [93.4, ''], 'VBH-F05': [92.2, 'Partial back-feed of VBH-F02'], 'LRK-F02': [91.0, ''], 'PLW-F03': [90.6, ''] };
+    var CREW_TYPES = { Line: 'Overhead line', Cable: 'Cable jointing', Tree: 'Vegetation', Fitter: 'Substation fitter', Faults: 'Faults response' };
+    var oSeq = 24811, eSeq = 0;
+
+    function feeders() {
+      var out = [];
+      SUBS.forEach(function (s) {
+        for (var i = 1; i <= s[3]; i++) {
+          var id = s[0] + '-F0' + i, hot = HOTSET[id], load = hot ? hot[0] : r1(between(31, 86));
+          out.push({ kind: 'feeder', id: id, sub: s[0], subName: s[1], district: DISTRICTS[s[2]][0], d: s[2], ip: s[4], type: pick(['overhead', 'overhead', 'underground', 'mixed']),
+            rating: rnd() < .55 ? 400 : 630, load: load, peak: r1(load + between(.8, 6)), customers: 0, note: hot ? hot[1] : '' });
+        }
+      });
+      DISTRICTS.forEach(function (d, k) {   // split each district's customers across its feeders, exactly
+        var fs = out.filter(function (f) { return f.d === k; }), w = fs.map(function () { return between(.6, 1.4); }), sw = w.reduce(function (a, b) { return a + b; }, 0), left = d[1];
+        fs.forEach(function (f, i) { f.customers = i === fs.length - 1 ? left : Math.round(d[1] * w[i] / sw); left -= f.customers; });
+      });
+      return out;
+    }
+    function device() { return wpick([['Recloser', 4], ['Circuit breaker', 3], ['Fuse', 4], ['Sectionaliser', 2]], function (d) { return d[1]; })[0]; }
+    function outage(F, o) {
+      var f = o.feeder ? F.filter(function (x) { return x.id === o.feeder; })[0] : wpick(F, function (x) { return DISTRICTS[x.d][2]; });
+      o.kind = 'outage'; o.feeder = f.id; o.sub = f.sub; o.subName = f.subName; o.district = f.district; o.ip = f.ip;
+      o.customers = Math.max(6, Math.min(o.customers, f.customers));
+      o.causeLabel = CAUSE[o.cause]; o.detail = o.detail || pick(DETAIL[o.cause]); o.planned = o.cause === 'plan'; o.crews = []; o.note = o.note || ''; o.restoredAt = o.restoredAt || null;
+      return o;
+    }
+    function etrFor(o, now) { return Math.ceil(Math.max(now + int(15, 50) * MIN, o.reported + int(o.planned ? 150 : 90, o.planned ? 420 : 240) * MIN) / (5 * MIN)) * 5 * MIN; }
+    function openType(o) { return o.planned ? 'switch' : o.device === 'Recloser' ? 'lockout' : 'trip'; }
+    function title(type, o, load) {
+      switch (type) {
+        case 'trip': return o.device === 'Fuse' ? 'Fuse operated' : o.device === 'Sectionaliser' ? 'Sectionaliser opened' : 'Breaker trip';
+        case 'lockout': return 'Recloser lockout';
+        case 'switch': return 'Planned isolation';
+        case 'restore': return o.planned ? 'Planned work complete' : 'Supply restored';
+        case 'reclose': return 'Auto-reclose, supply held';
+        default: return 'Load ' + Math.round(load) + '% of rating';
+      }
+    }
+    function ev(ts, type, src, extra) {
+      eSeq += int(1, 3);
+      var e = { kind: 'event', id: 'EV-' + (518200 + eSeq), ts: ts, type: type, title: '', feeder: src.feeder || src.id, sub: src.sub, subName: src.subName, district: src.district, ip: src.ip,
+        outage: src.kind === 'outage' ? src.id : null, customers: src.kind === 'outage' ? src.customers : 0, device: src.device || '', load: null };
+      Object.keys(extra || {}).forEach(function (k) { e[k] = extra[k]; });
+      e.title = title(type, src, e.load);
+      return e;
+    }
+    function crewType(o) { return o.cause === 'veg' ? 'Tree' : o.detail === 'cable fault' ? 'Cable' : o.cause === 'equip' ? 'Fitter' : o.planned ? 'Line' : pick(['Line', 'Faults']); }
+    function assign(c, o, since) { c.status = CREW_AT[o.stage]; c.outage = o.id; c.feeder = o.feeder; c.since = since; o.crews.push(c.id); }
+
+    function generate(now) {
+      var F = feeders(), O = [], E = [], C = [], i;
+      // the two act-now items: unplanned outages with 1,000+ customers off
+      O.push(outage(F, { cause: 'veg', detail: 'tree on line', feeder: 'BRN-F03', customers: 1846, device: 'Recloser', stage: 4, reported: now - 158 * MIN, etr: now + 70 * MIN,
+        note: 'Tree through the 11 kV overhead line between poles 41 and 42. Two crews cutting and re-stringing; load transferred to BRS-F02.' }));
+      O.push(outage(F, { cause: 'equip', detail: 'cable fault', feeder: 'VBH-F02', customers: 1212, device: 'Circuit breaker', stage: 1, reported: now - 38 * MIN, etr: now + 210 * MIN,
+        note: 'Underground cable fault suspected near the harbour ring main unit. Jointing crew assigned; fault location pending.' }));
+      // active faults, spread over the workflow
+      var AGE = [[3, 35], [12, 60], [20, 85], [35, 170], [60, 210]];
+      shuffle([0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4]).forEach(function (st) {
+        O.push(outage(F, { cause: wpick(UNPL, function (c) { return c[2]; })[0], customers: Math.round(5 + Math.pow(rnd(), 2.6) * 330), device: device(), stage: st, reported: now - int(AGE[st][0], AGE[st][1]) * MIN }));
+      });
+      // planned work in progress
+      [2, 3, 3, 3, 4, 4, 4].forEach(function (st) { O.push(outage(F, { cause: 'plan', customers: int(12, 140), device: 'Planned isolation', stage: st, reported: now - int(30, 280) * MIN })); });
+      // restored in the last 24 h (weighted towards the storm hours)
+      for (i = 0; i < 61; i++) {
+        var planned = i % 7 === 3, d = planned ? int(120, 360) : Math.round(16 + Math.pow(rnd(), 1.5) * 210), end = now - 3 * MIN - Math.pow(rnd(), 1.3) * 22.5 * HOUR;
+        O.push(outage(F, { cause: planned ? 'plan' : wpick(UNPL, function (c) { return c[2]; })[0], customers: planned ? int(20, 280) : Math.round(10 + Math.pow(rnd(), 2.2) * 1400),
+          device: planned ? 'Planned isolation' : device(), stage: 5, reported: end - d * MIN, restoredAt: end, etr: end }));
+      }
+      O.forEach(function (o) { if (o.stage < 5 && !o.etr) o.etr = etrFor(o, now); });
+      O.sort(function (a, b) { return a.reported - b.reported; });
+      O.forEach(function (o) { oSeq += int(1, 4); o.id = 'OUT-' + oSeq; });
+      // crews: one per outage in the workflow, two on the biggest job, the rest free
+      var calls = {};
+      function crew(type, depot) { calls[type] = (calls[type] || 0) + 1; var c = { kind: 'crew', id: 'CR-' + (C.length < 9 ? '0' : '') + (C.length + 1), call: type + ' ' + (calls[type] < 10 ? '0' : '') + calls[type], type: CREW_TYPES[type], depot: depot, status: 'available', outage: null, feeder: null, since: now - int(20, 240) * MIN }; C.push(c); return c; }
+      O.filter(function (o) { return o.stage >= 1 && o.stage < 5; }).forEach(function (o) {
+        var n = !o.planned && o.customers >= MAJOR_CUST && o.stage >= 3 ? 2 : 1;
+        for (var k = 0; k < n; k++) assign(crew(k ? 'Line' : crewType(o), o.district), o, o.reported + (now - o.reported) * between(.35, .85));
+      });
+      while (C.length < 41) crew(pick(['Line', 'Line', 'Faults', 'Cable', 'Tree', 'Fitter']), DISTRICTS[int(0, 8)][0]);
+      // SCADA events
+      O.forEach(function (o) { E.push(ev(o.reported, openType(o), o)); if (o.stage === 5) E.push(ev(o.restoredAt, 'restore', o)); });
+      for (i = 0; i < 44; i++) { var f = wpick(F, function (x) { return DISTRICTS[x.d][2]; }); E.push(ev(now - Math.pow(rnd(), 1.25) * DAY, 'reclose', f, { customers: int(40, 900) })); }
+      F.forEach(function (x) { if (x.load >= HOT_PCT) E.push(ev(now - (x.id === 'BRS-F02' ? 9 : x.id === 'MDX-F05' ? 23 : int(14, 170)) * MIN, 'overload', x, { load: x.load, customers: x.customers })); });
+      E.sort(function (a, b) { return a.ts - b.ts; });
+      eSeq = 0; E.forEach(function (e) { eSeq += int(1, 3); e.id = 'EV-' + (518200 + eSeq); });
+      return { feeders: F, outages: O, events: E, crews: C };
+    }
+
+    /* one change on the network; returns the SCADA event it produced, if any */
+    function step(D, now) {
+      var all = D.outages.filter(function (o) { return o.stage < 5; });
+      var act = all.filter(function (o) { return o.planned || o.customers < MAJOR_CUST; });   // the demo leaves the two major jobs alone
+      var free = D.crews.filter(function (c) { return c.status === 'available'; });
+      function crewOf(id) { return D.crews.filter(function (c) { return c.id === id; })[0]; }
+      function reclose() { var f = wpick(D.feeders, function (x) { return DISTRICTS[x.d][2]; }); var e = ev(now, 'reclose', f, { customers: int(40, 900) }); D.events.push(e); return e; }
+      var r = rnd();
+      if (r < .3) return reclose();
+      if (r < .56) {
+        var mv = act.filter(function (o) { return o.stage < 4 && (o.stage > 0 || free.length); });
+        if (!mv.length) return reclose();
+        var o = pick(mv);
+        o.stage += 1;
+        if (o.stage === 1) assign(free[0], o, now);
+        else o.crews.forEach(function (id) { var c = crewOf(id); if (c) { c.status = CREW_AT[o.stage]; c.since = now; } });
+        return null;
+      }
+      if (r < .8 && all.length > 28) {
+        var done = act.filter(function (o) { return o.stage >= 3; });
+        if (!done.length) return reclose();
+        var o2 = pick(done);
+        o2.stage = 5; o2.restoredAt = now; o2.etr = now;
+        o2.crews.forEach(function (id) { var c = crewOf(id); if (c) { c.status = 'available'; c.outage = null; c.feeder = null; c.since = now; } });
+        var e2 = ev(now, 'restore', o2); D.events.push(e2); return e2;
+      }
+      if (all.length < 42) {
+        var o3 = outage(D.feeders, { cause: wpick(UNPL, function (c) { return c[2]; })[0], customers: Math.round(5 + Math.pow(rnd(), 2.6) * 330), device: device(), stage: 0, reported: now });
+        o3.etr = etrFor(o3, now); oSeq += int(1, 4); o3.id = 'OUT-' + oSeq; D.outages.push(o3);
+        var e3 = ev(now, openType(o3), o3); D.events.push(e3); return e3;
+      }
+      return reclose();
+    }
+    function drift(D) {   // loads wander a little; a feeder never silently crosses a threshold in the demo
+      D.feeders.forEach(function (f) {
+        var v = f.load + between(-.5, .5);
+        f.load = r1(f.load >= OVER_PCT ? clamp(v, 100.3, 108) : f.load >= HOT_PCT ? clamp(v, 90.2, 99.4) : clamp(v, 24, 88.5));
+        f.peak = Math.max(f.peak, f.load);
+      });
+    }
+
+    /* system load: 15-min readings, last 24 h actual + 3 h forecast ahead; same slot = same value */
+    var KNOTS = [[0, 1180], [2, 1080], [4, 1040], [5, 1075], [6, 1190], [7, 1390], [8, 1530], [9, 1565], [11, 1515], [13, 1480], [15, 1500], [16, 1590], [17, 1765], [18, 1855], [19, 1825], [20, 1720], [21, 1585], [22, 1435], [23, 1290], [24, 1180]];
+    function shape(hr) { for (var i = 1; i < KNOTS.length; i++) if (hr <= KNOTS[i][0]) { var a = KNOTS[i - 1], b = KNOTS[i], e = (1 - Math.cos((hr - a[0]) / (b[0] - a[0]) * Math.PI)) / 2; return a[1] + (b[1] - a[1]) * e; } return KNOTS[0][1]; }
+    function hash(n) { var x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }
+    function readings(now) {
+      var cur = Math.floor(now / SLOT), out = [];
+      for (var k = cur - 96; k <= cur + 12; k++) {
+        var ts = k * SLOT, d = new Date(ts), f = shape(d.getHours() + d.getMinutes() / 60) * (1 + .012 * Math.sin(k / 9));
+        var a = null;
+        if (k <= cur) { a = f * (1 + .022 * Math.sin(k / 13 + 1) + .008 * (hash(k) * 2 - 1) + .012); if (k === cur) a += (hash(Math.floor(now / POLL_MS)) - .5) * 16; }
+        out.push({ kind: 'reading', id: 'LD-' + k, ts: ts, forecast: Math.round(f), actual: a == null ? null : Math.round(a) });
+      }
+      return out;
+    }
+
+    return { generate: generate, step: step, drift: drift, readings: readings, TOTAL: TOTAL, CAUSE: CAUSE, SUBNAME: SUBNAME, DISTRICTS: DISTRICTS.map(function (d) { return { name: d[0], customers: d[1] }; }) };
+  })();
+  var TOTAL = DEMO.TOTAL;
+
+  /* ── state ────────────────────────────────────────────────────────────── */
+  var state = { now: Date.now(), D: null, readings: [], ix: { outage: {}, feeder: {}, crew: {} }, shown: {}, w: {}, seenFeed: null, cards: [],
+    spot: { i: 0, items: [], hold: false, timer: null }, timers: {}, entered: false, acked: {} };
+  function reindex() {
+    var ix = state.ix = { outage: {}, feeder: {}, crew: {} };
+    state.D.outages.forEach(function (o) { ix.outage[o.id] = o; });
+    state.D.feeders.forEach(function (f) { ix.feeder[f.id] = f; });
+    state.D.crews.forEach(function (c) { ix.crew[c.id] = c; });
+  }
+
+  /* ── tiny DOM helpers ─────────────────────────────────────────────────── */
+  var nf = new Intl.NumberFormat('en-US');
+  function num(v) { return v == null || isNaN(v) ? '—' : nf.format(Math.round(v)); }
+  function pct2(v) { return Number(v).toFixed(2); }
+  function pct0(v) { return Math.round(v) + '%'; }
+  function mw(v) { return num(v) + ' MW'; }
+  function signed(v) { var r = Math.round(v * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '±') + Math.abs(r).toFixed(1) + '%'; }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function dur(m) { m = Math.max(0, Math.round(m)); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + pad2(m % 60) + 'm'; }
+  function clock(ts) { var d = new Date(ts); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  function dayClock(ts) { return new Date(ts).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  function ago(ts) { return dur((state.now - ts) / MIN); }
+  function sum(rows, f) { return rows.reduce(function (s, x) { return s + f(x); }, 0); }
+  function $(id) { return document.getElementById(id); }
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k === 'style' && typeof v === 'object') Object.keys(v).forEach(function (s) { el.style.setProperty(s, v[s]); });
+      else el.setAttribute(k, v === true ? '' : String(v));
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function fill(el) { el.replaceChildren(); for (var i = 1; i < arguments.length; i++) add(el, arguments[i]); return el; }
+  function add(el, kid) { if (Array.isArray(kid)) kid.forEach(function (k) { add(el, k); }); else if (kid != null && kid !== false) el.append(kid instanceof Node ? kid : String(kid)); }
+  function svg(tag, attrs) {
+    var el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.keys(attrs || {}).forEach(function (k) { if (attrs[k] != null) el.setAttribute(k, String(attrs[k])); });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function chev() { return svg('svg', { class: 'db-chev', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, svg('path', { d: 'M9 6l6 6-6 6' })); }
+  function clickable(el, fn, label) {
+    el.classList.add('is-click');
+    el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0');
+    if (label) el.setAttribute('aria-label', label);
+    el.addEventListener('click', function (e) { if (e.target.closest('.is-click, button, [role=button]') !== el) return; fn(el); });
+    el.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target === el) { e.preventDefault(); fn(el); } });
+    return el;
+  }
+
+  /* a card (hero, tile, stage) is not a button: its background opens on click; its main button serves the keyboard */
+  function card(el, fn) {
+    el.classList.add('is-card');
+    el.addEventListener('click', function (e) { if (e.target.closest('button, [role=button], a')) return; fn(); });
+    return el;
+  }
+  function mainBtn(key, fn) {
+    var b = h('button', { type: 'button', class: 'gx-main', 'data-key': key, onclick: function (e) { e.stopPropagation(); fn(b); } });
+    for (var i = 2; i < arguments.length; i++) add(b, arguments[i]);
+    return b;
+  }
+
+  /* count up from what the screen showed last (0 the first time) */
+  function countUp(el, key, to, fmt) {
+    var from = state.shown[key] != null ? state.shown[key] : 0;
+    state.shown[key] = to;
+    el.dataset.count = String(to);
+    el._countUp = null;
+    if (still() || from === to || document.hidden) { el.textContent = fmt(to); return; }
+    var t0 = performance.now(), ms = 1100, token = {};
+    el._countUp = token;
+    (function step(t) {
+      if (el._countUp !== token) return;
+      var k = Math.min(1, Math.max(0, (t - t0) / ms)), e = 1 - Math.pow(1 - k, 3);
+      if (k < 1) { el.textContent = fmt(from + (to - from) * e); requestAnimationFrame(step); } else { el.textContent = fmt(to); el._countUp = null; }
+    })(t0);
+    // rAF can be throttled (background tab, kiosk browser, headless): land on the truth anyway
+    setTimeout(function () { if (el._countUp === token) { el._countUp = null; el.textContent = fmt(to); } }, ms + 150);
+  }
+  /* every number on the board goes through here: it is shown, and registered with the detail it opens */
+  function setNum(el, key, value, fmt, spec, name) {
+    countUp(el, key, value, fmt);
+    el.dataset.text = fmt(value);
+    if (spec) state.cards.push({ el: el, spec: spec, name: name || key });
+    return el;
+  }
+
+  /* ── predicates ───────────────────────────────────────────────────────── */
+  function isActive(o) { return o.stage < 5; }
+  function cls(o) { return o.planned ? 'planned' : o.customers >= MAJOR_CUST ? 'major' : 'unplanned'; }
+  function in24(ts) { return ts != null && ts >= state.now - DAY; }
+  function dispatched(c) { return c.status === 'en route' || c.status === 'on site' || c.status === 'isolating'; }
+  function oColour(o) { return isActive(o) ? CLASS[cls(o)].c : 'var(--ok)'; }
+  function loadColour(v) { return v >= OVER_PCT ? 'var(--p1)' : v >= HOT_PCT ? 'var(--p3)' : 'var(--p4)'; }
+  function worst(g) { return g.by.major ? 'major' : g.by.unplanned ? 'unplanned' : 'planned'; }
+
+  /* ── VIEWS: one predicate per card = card number AND detail list ─────── */
+  var VIEWS = {
+    off:       { src: 'outages', agg: 'share', title: 'Customers off supply', kicker: 'Every active outage now, planned and unplanned', test: isActive },
+    active:    { src: 'outages', agg: 'count', title: 'Active outages', kicker: 'Not yet restored · now', test: isActive },
+    major:     { src: 'outages', agg: 'count', title: 'Major outages', kicker: 'Unplanned, 1,000+ customers off each · act now', test: function (o) { return isActive(o) && cls(o) === 'major'; } },
+    unplanned: { src: 'outages', agg: 'count', title: 'Unplanned outages', kicker: 'Faults with fewer than 1,000 customers off · now', test: function (o) { return isActive(o) && cls(o) === 'unplanned'; } },
+    planned:   { src: 'outages', agg: 'count', title: 'Planned work', kicker: 'Planned isolations in progress · now', test: function (o) { return isActive(o) && cls(o) === 'planned'; } },
+    crews:     { src: 'crews', agg: 'count', title: 'Crews dispatched', kicker: 'En route, on site or isolating · now', test: dispatched },
+    available: { src: 'crews', agg: 'count', title: 'Crews available', kicker: 'On shift and not assigned · now', test: function (c) { return c.status === 'available'; } },
+    shift:     { src: 'crews', agg: 'count', title: 'Crews on shift', kicker: 'Every crew on shift now', test: function () { return true; } },
+    restore:   { src: 'outages', agg: 'avgmin', title: 'Restored faults', kicker: 'Unplanned outages restored in the last 24 h · target ' + dur(TARGET_MIN), test: function (o) { return o.stage === 5 && !o.planned && in24(o.restoredAt); } },
+    restored:  { src: 'outages', agg: 'count', title: 'Restored outages', kicker: 'Every outage restored in the last 24 h', test: function (o) { return o.stage === 5 && in24(o.restoredAt); } },
+    hot:       { src: 'feeders', agg: 'count', title: 'Feeders at 90 %+ load', kicker: 'Load now as % of rating', test: function (f) { return f.load >= HOT_PCT; } },
+    over:      { src: 'feeders', agg: 'count', title: 'Overloaded feeders', kicker: 'At or above 100 % of rating · act now', test: function (f) { return f.load >= OVER_PCT; } },
+    feeders:   { src: 'feeders', agg: 'count', title: 'Feeders by load', kicker: 'Every feeder, load now as % of rating, highest first', test: function () { return true; } },
+    events:    { src: 'events', agg: 'count', title: 'Network events', kicker: 'SCADA events in the last 24 h, newest first', test: function (e) { return in24(e.ts); } },
+    load:      { src: 'readings', agg: 'actual', title: 'System load', kicker: '15-minute readings · last 24 h actual and 3 h forecast ahead', test: function () { return true; } }
+  };
+  var KIND_OF = { outages: 'outage', events: 'event', feeders: 'feeder', crews: 'crew', readings: 'reading' };
+  function source(src) { return src === 'readings' ? state.readings : state.D[src]; }
+  function rowsOf(spec) { var K = KINDS[KIND_OF[spec.src]]; return source(spec.src).filter(spec.test).sort(K.sort); }
+  function latest(rows) { var r = null; rows.forEach(function (x) { if (x.actual != null && (!r || x.ts > r.ts)) r = x; }); return r; }
+  var AGG = {
+    count: function (rows) { return rows.length; },
+    cust: function (rows) { return sum(rows, function (o) { return o.customers; }); },
+    share: function (rows) { return Math.round(10000 * (1 - AGG.cust(rows) / TOTAL)) / 100; },
+    supplied: function (rows) { return TOTAL - AGG.cust(rows); },
+    avgmin: function (rows) { return rows.length ? Math.round(sum(rows, function (o) { return o.restoredAt - o.reported; }) / rows.length / MIN) : 0; },
+    actual: function (rows) { var r = latest(rows); return r ? r.actual : 0; },
+    fcst: function (rows) { var r = latest(rows); return r ? r.forecast : 0; },
+    dev: function (rows) { var r = latest(rows); return r ? Math.round((r.actual - r.forecast) / r.forecast * 1000) / 10 : 0; },
+    peak: function (rows) { return rows.reduce(function (m, x) { return x.actual != null && x.actual > m ? x.actual : m; }, 0); }
+  };
+  function listSpec(view, agg) { var v = VIEWS[view]; return { kind: 'list', view: view, src: v.src, agg: agg || v.agg, title: v.title, kicker: v.kicker, test: v.test }; }
+  function where(src, title, kicker, test, agg, crumb) { return { kind: 'list', src: src, agg: agg || 'count', title: title, crumb: crumb, kicker: kicker, test: test }; }
+  function causeSpec(k) { return where('outages', DEMO.CAUSE[k], 'Active outages caused by ' + DEMO.CAUSE[k].toLowerCase() + ' · now', function (o) { return isActive(o) && o.cause === k; }, 'cust'); }
+  function districtSpec(d) { return where('outages', d, 'Active outages in ' + d + ' · now', function (o) { return isActive(o) && o.district === d; }, 'cust'); }
+  function stageSpec(i, agg) { return i === 5 ? listSpec('restored', agg) : where('outages', STAGES[i], 'Active outages at this stage · now', function (o) { return isActive(o) && o.stage === i; }, agg); }
+  function stageMajorSpec(i) { return where('outages', 'Major · ' + STAGES[i], 'Major outages at this stage · act now', function (o) { return isActive(o) && o.stage === i && cls(o) === 'major'; }); }
+  function subEventsSpec(s) { return where('events', s + ' · ' + DEMO.SUBNAME[s], 'Events at this substation · last 24 h', function (e) { return in24(e.ts) && e.sub === s; }, 'count', s); }
+  function feederEventsSpec(f) { return where('events', 'Events on ' + f, 'Last 24 h', function (e) { return in24(e.ts) && e.feeder === f; }); }
+  function feederOutagesSpec(f) { return where('outages', 'Outages on ' + f, 'Active, and restored in the last 24 h', function (o) { return o.feeder === f && (isActive(o) || in24(o.restoredAt)); }, 'cust'); }
+  function hourSpec(a) { return where('events', 'Events ' + clock(a) + '–' + clock(a + HOUR), a > state.now ? 'This hour is still ahead: forecast only' : 'SCADA events in this hour', function (e) { return e.ts >= a && e.ts < a + HOUR; }, 'count', clock(a)); }
+  function recordSpec(x, measure) { var K = KINDS[x.kind]; return { kind: 'record', title: K.name(x), crumb: x.kind === 'reading' ? clock(x.ts) : x.id, kicker: K.kick(x), rec: x, measure: measure }; }
+  function feederRecord(id) { return recordSpec(state.ix.feeder[id], function (f) { return f.load; }); }
+
+  /* ── record kinds: how each one lists, searches and opens ────────────── */
+  var TYPE = {
+    trip: { pill: 'TRIP', label: 'Breaker trip' }, lockout: { pill: 'LOCK', label: 'Recloser lockout' }, reclose: { pill: 'RECL', label: 'Auto-reclose' },
+    restore: { pill: 'REST', label: 'Supply restored' }, overload: { pill: 'LOAD', label: 'Load alarm' }, switch: { pill: 'PLAN', label: 'Planned switching' }
+  };
+  var CREW_PILL = { 'en route': 'ROUTE', 'on site': 'SITE', isolating: 'ISOL', assigned: 'ASGN', available: 'FREE' };
+  var CREW_ORDER = ['isolating', 'on site', 'en route', 'assigned', 'available'];
+  function evColour(e) {
+    if (e.type === 'restore') return 'var(--ok)';
+    if (e.type === 'reclose') return 'var(--vi)';
+    if (e.type === 'switch') return 'var(--p4)';
+    if (e.type === 'overload') { var f = state.ix.feeder[e.feeder]; return f && f.load >= OVER_PCT ? 'var(--p1)' : 'var(--p3)'; }
+    var o = e.outage && state.ix.outage[e.outage];
+    return o && isActive(o) && cls(o) === 'major' ? 'var(--p1)' : 'var(--p2)';
+  }
+  function evAmount(e) { return e.type === 'overload' ? Math.round(e.load) + '% load' : e.type === 'reclose' ? 'momentary' : num(e.customers) + ' cust'; }
+  function crewColour(c) { return c.status === 'available' ? 'var(--ok)' : c.status === 'assigned' ? 'var(--dim)' : 'var(--vi)'; }
+  function crewName(id) { var c = state.ix.crew[id]; return c ? c.call : id; }
+  function pill(c, text) { return h('span', { class: 'db-pill', style: { '--c': c } }, text); }
+
+  var KINDS = {
+    outage: {
+      noun: ['outage', 'outages'], numField: 'cust', ip: true,
+      help: 'cause, feeder, sub, district, stage, class, crew, status, device',
+      eg: 'district:brindlemoor  cause:"cable fault"  cust:>500  -planned  10.40.3.0/24',
+      sort: function (a, b) { var x = isActive(a), y = isActive(b); if (x !== y) return x ? -1 : 1; if (!x) return b.restoredAt - a.restoredAt; return CLASSES.indexOf(cls(a)) - CLASSES.indexOf(cls(b)) || b.customers - a.customers; },
+      fields: {
+        id: function (x) { return x.id; }, cause: function (x) { return x.cause + ' ' + x.causeLabel + ' ' + x.detail; }, feeder: function (x) { return x.feeder; }, sub: function (x) { return x.sub + ' ' + x.subName; },
+        district: function (x) { return x.district; }, stage: function (x) { return STAGES[x.stage]; }, 'class': function (x) { return cls(x) + ' ' + CLASS[cls(x)].pill; },
+        crew: function (x) { return x.crews.map(function (id) { return id + ' ' + crewName(id); }).join(' '); }, cust: function (x) { return x.customers; },
+        status: function (x) { return isActive(x) ? 'active' : 'restored'; }, device: function (x) { return x.device; }, ip: function (x) { return x.ip; }
+      },
+      name: function (x) { return x.causeLabel + ' on ' + x.feeder; },
+      kick: function (x) { return x.id + ' · ' + CLASS[cls(x)].label + (isActive(x) ? '' : ' · restored') + ' · ' + x.district + ' · reported ' + dayClock(x.reported); },
+      row: function (x) { var on = isActive(x); return { c: oColour(x), pill: CLASS[cls(x)].pill, title: x.causeLabel + ' · ' + x.feeder + ' · ' + x.district, meta: x.id + ' · ' + x.detail + ' · ' + num(x.customers) + ' customers · ' + (on ? STAGES[x.stage] : 'restored') + ' · ' + x.device,
+        r1: on ? ago(x.reported) + ' ago' : 'restored ' + clock(x.restoredAt), r2: on ? 'ETR ' + clock(x.etr) : 'took ' + dur((x.restoredAt - x.reported) / MIN) }; },
+      record: function (x) {
+        var on = isActive(x);
+        return [['Class', pill(oColour(x), CLASS[cls(x)].pill)], ['Status', on ? STAGES[x.stage] : 'Restored'], ['Cause', x.causeLabel + ' · ' + x.detail], ['Customers off', num(x.customers)],
+          ['Feeder', x.feeder + ' · ' + x.subName], ['District', x.district], ['Device', x.device], ['Substation RTU', x.ip], ['Reported', dayClock(x.reported) + ' (' + ago(x.reported) + ' ago)'],
+          [on ? 'Estimated restore' : 'Restored', on ? clock(x.etr) + ' (in ' + dur((x.etr - state.now) / MIN) + ')' : dayClock(x.restoredAt) + ' · took ' + dur((x.restoredAt - x.reported) / MIN)],
+          ['Crews', x.crews.length ? x.crews.map(crewName).join(', ') : 'none yet'], ['Note', x.note || '—']];
+      },
+      related: function (x) {
+        return [['Feeder ' + x.feeder, feederRecord(x.feeder)], ['Events on ' + x.feeder, feederEventsSpec(x.feeder)], ['Same cause', causeSpec(x.cause)], ['Active in ' + x.district, districtSpec(x.district)]]
+          .concat(x.crews.map(function (id) { return ['Crew ' + crewName(id), recordSpec(state.ix.crew[id])]; }));
+      }
+    },
+    event: {
+      noun: ['event', 'events'], numField: 'cust', ip: true,
+      help: 'type, feeder, sub, district, outage, device',
+      eg: 'type:lockout  sub:BRN  feeder:VBH-F02  -reclose  10.40.4.0/24',
+      sort: function (a, b) { return b.ts - a.ts; },
+      fields: {
+        id: function (x) { return x.id; }, type: function (x) { return x.type + ' ' + TYPE[x.type].label + ' ' + TYPE[x.type].pill; }, feeder: function (x) { return x.feeder; }, sub: function (x) { return x.sub + ' ' + x.subName; },
+        district: function (x) { return x.district; }, outage: function (x) { return x.outage || ''; }, device: function (x) { return x.device; }, cust: function (x) { return x.customers; }, ip: function (x) { return x.ip; }
+      },
+      name: function (x) { return x.title + ' · ' + x.feeder; },
+      kick: function (x) { return x.id + ' · ' + dayClock(x.ts) + ' · ' + x.subName; },
+      row: function (x) { return { c: evColour(x), pill: TYPE[x.type].pill, title: x.title + ' · ' + x.feeder, meta: x.id + ' · ' + x.sub + ' ' + x.subName + ' · ' + x.ip + (x.outage ? ' · ' + x.outage : ''), r1: ago(x.ts) + ' ago', r2: evAmount(x) }; },
+      record: function (x) {
+        return [['Type', pill(evColour(x), TYPE[x.type].pill)], ['Event', x.title], ['Time', dayClock(x.ts) + ' (' + ago(x.ts) + ' ago)'], ['Feeder', x.feeder], ['Substation', x.sub + ' · ' + x.subName], ['District', x.district], ['RTU', x.ip],
+          x.type === 'overload' ? ['Load', x.load + '% of rating'] : ['Customers', x.type === 'reclose' ? num(x.customers) + ' saw a momentary interruption' : num(x.customers)],
+          ['Device', x.device || '—'], ['Outage', x.outage || 'none']];
+      },
+      related: function (x) {
+        var out = [];
+        if (x.outage && state.ix.outage[x.outage]) out.push(['Outage ' + x.outage, recordSpec(state.ix.outage[x.outage])]);
+        return out.concat([['Feeder ' + x.feeder, feederRecord(x.feeder)], ['Events on ' + x.feeder, feederEventsSpec(x.feeder)], ['Events at ' + x.sub, subEventsSpec(x.sub)]]);
+      }
+    },
+    feeder: {
+      noun: ['feeder', 'feeders'], numField: 'load', ip: true,
+      help: 'sub, district, type, load, cust',
+      eg: 'load:>90  district:vellow  type:underground  -overhead  10.40.7.0/24',
+      sort: function (a, b) { return b.load - a.load; },
+      fields: {
+        id: function (x) { return x.id; }, sub: function (x) { return x.sub + ' ' + x.subName; }, district: function (x) { return x.district; }, type: function (x) { return x.type; },
+        load: function (x) { return x.load; }, cust: function (x) { return x.customers; }, ip: function (x) { return x.ip; }, note: function (x) { return x.note; }
+      },
+      name: function (x) { return 'Feeder ' + x.id; },
+      kick: function (x) { return x.subName + ' · ' + x.district + ' · 11 kV ' + x.type; },
+      row: function (x) { return { c: loadColour(x.load), pill: pct0(x.load), title: x.id + ' · ' + x.subName, meta: x.district + ' · 11 kV ' + x.type + ' · ' + Math.round(x.rating * x.load / 100) + ' A of ' + x.rating + ' A · ' + num(x.customers) + ' cust', r1: 'peak ' + pct0(x.peak), r2: x.note ? 'transfer' : '' }; },
+      record: function (x) {
+        return [['Load now', pill(loadColour(x.load), x.load.toFixed(1) + '%')], ['Peak 24 h', x.peak.toFixed(1) + '%'], ['Current', Math.round(x.rating * x.load / 100) + ' A of ' + x.rating + ' A rating'],
+          ['Substation', x.sub + ' · ' + x.subName], ['District', x.district], ['Construction', '11 kV ' + x.type], ['Customers', num(x.customers)], ['RTU', x.ip], ['Note', x.note || '—']];
+      },
+      related: function (x) {
+        return [['Events on ' + x.id, feederEventsSpec(x.id)], ['Outages on ' + x.id, feederOutagesSpec(x.id)],
+          ['Feeders at ' + x.sub, where('feeders', 'Feeders at ' + x.subName, 'Load now as % of rating', function (f) { return f.sub === x.sub; }, 'count', x.sub)]];
+      }
+    },
+    crew: {
+      noun: ['crew', 'crews'], numField: null, ip: false,
+      help: 'call, type, depot, status, outage, feeder',
+      eg: 'status:"on site"  depot:brindlemoor  type:cable  -available',
+      sort: function (a, b) { return CREW_ORDER.indexOf(a.status) - CREW_ORDER.indexOf(b.status) || (a.since - b.since); },
+      fields: {
+        id: function (x) { return x.id; }, call: function (x) { return x.call; }, type: function (x) { return x.type; }, depot: function (x) { return x.depot; },
+        status: function (x) { return x.status; }, outage: function (x) { return x.outage || ''; }, feeder: function (x) { return x.feeder || ''; }
+      },
+      name: function (x) { return x.call + ' · ' + x.type; },
+      kick: function (x) { return x.id + ' · depot ' + x.depot + ' · ' + x.status; },
+      row: function (x) { return { c: crewColour(x), pill: CREW_PILL[x.status], title: x.call + ' · ' + x.type, meta: x.id + ' · depot ' + x.depot + (x.outage ? ' · ' + x.outage + ' on ' + x.feeder : ''), r1: x.status, r2: 'since ' + clock(x.since) }; },
+      record: function (x) {
+        return [['Status', pill(crewColour(x), CREW_PILL[x.status])], ['Call sign', x.call], ['Type', x.type], ['Depot', x.depot], ['Since', dayClock(x.since) + ' (' + ago(x.since) + ')'], ['Outage', x.outage || 'none'], ['Feeder', x.feeder || '—']];
+      },
+      related: function (x) {
+        var out = [];
+        if (x.outage && state.ix.outage[x.outage]) out.push(['Outage ' + x.outage, recordSpec(state.ix.outage[x.outage])]);
+        return out.concat([['Crews from ' + x.depot, where('crews', 'Crews from ' + x.depot, 'Every crew on shift from this depot', function (c) { return c.depot === x.depot; })]]);
+      }
+    },
+    reading: {
+      noun: ['reading', 'readings'], numField: 'actual', ip: false,
+      help: 'time, actual, forecast, dev',
+      eg: '18:  actual:>1800  dev:>2  -ahead',
+      sort: function (a, b) { return b.ts - a.ts; },
+      fields: {
+        time: function (x) { return clock(x.ts); }, actual: function (x) { return x.actual; }, forecast: function (x) { return x.forecast; },
+        dev: function (x) { return x.actual == null ? null : Math.round((x.actual - x.forecast) / x.forecast * 1000) / 10; }, status: function (x) { return x.actual == null ? 'ahead forecast' : 'actual'; }
+      },
+      name: function (x) { return 'Load at ' + clock(x.ts); },
+      kick: function (x) { return dayClock(x.ts) + ' · 15-minute reading'; },
+      row: function (x) { var a = x.actual != null; return { c: a ? 'var(--in)' : 'var(--vi)', pill: a ? 'ACT' : 'FCST', title: clock(x.ts) + ' · ' + (a ? mw(x.actual) : 'forecast ' + mw(x.forecast)), meta: a ? 'forecast ' + mw(x.forecast) + ' · ' + signed((x.actual - x.forecast) / x.forecast * 100) + ' vs forecast' : 'ahead · forecast only', r1: dayClock(x.ts), r2: '' }; },
+      record: function (x) {
+        var a = x.actual != null;
+        return [['Time', dayClock(x.ts)], ['Actual', a ? mw(x.actual) : 'not yet'], ['Forecast', mw(x.forecast)], ['Deviation', a ? signed((x.actual - x.forecast) / x.forecast * 100) : '—']];
+      },
+      related: function (x) { var a = Math.floor(x.ts / HOUR) * HOUR; return [['Events ' + clock(a) + '–' + clock(a + HOUR), hourSpec(a)]]; }
+    }
+  };
+
+  /* groups: the full ranking behind a panel */
+  function group(rows, keyFn) {
+    var m = new Map();
+    rows.forEach(function (x) {
+      var k = keyFn(x), g = m.get(k);
+      if (!g) { g = { key: k, n: 0, cust: 0, rows: [], by: { major: 0, unplanned: 0, planned: 0 } }; m.set(k, g); }
+      g.n += 1; g.rows.push(x);
+      if (x.kind === 'outage') { g.cust += x.customers; g.by[cls(x)] += x.customers; }
+    });
+    return Array.from(m.values());
+  }
+  function groupSpec(o) {
+    return { kind: 'groups', title: o.title, crumb: o.title, kicker: o.kicker, noun: o.noun,
+      groups: function () {
+        var gs = group(rowsOf(o.base), o.key).map(function (g) { return { key: g.key, label: o.label(g), sub: o.sub ? o.sub(g) : '', n: o.value === 'cust' ? g.cust : g.n, c: o.colour(g), child: o.child(g.key) }; });
+        return gs.sort(o.order || function (a, b) { return b.n - a.n || String(a.label).localeCompare(String(b.label)); });
+      } };
+  }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function causeGroups() {
+    return groupSpec({ title: 'Outages by cause', noun: ['cause', 'causes'], kicker: 'Active outages now, grouped by cause · value = customers off', base: listSpec('active'), value: 'cust',
+      key: function (o) { return o.cause; }, label: function (g) { return DEMO.CAUSE[g.key]; }, sub: function (g) { return plural(g.n, 'outage'); },
+      colour: function (g) { return CLASS[worst(g)].c; }, child: causeSpec });
+  }
+  function stageGroups() {
+    var base = where('outages', '', '', function (o) { return isActive(o) || in24(o.restoredAt); });
+    return groupSpec({ title: 'Restoration workflow', noun: ['stage', 'stages'], kicker: 'Active outages by stage, plus restored in the last 24 h · value = outages', base: base, value: 'count',
+      key: function (o) { return o.stage; }, label: function (g) { return STAGES[g.key]; }, sub: function (g) { return num(g.cust) + ' customers'; },
+      colour: function (g) { return g.key === 5 ? 'var(--ok)' : 'var(--p2)'; }, child: function (k) { return stageSpec(k); }, order: function (a, b) { return a.key - b.key; } });
+  }
+  function subGroups() {
+    return groupSpec({ title: 'Substations by events', noun: ['substation', 'substations'], kicker: 'SCADA events in the last 24 h, by substation', base: listSpec('events'), value: 'count',
+      key: function (e) { return e.sub; }, label: function (g) { return g.key + ' · ' + DEMO.SUBNAME[g.key]; }, sub: function (g) { return g.rows[0].district; },
+      colour: function (g) { return subColour(g.key); }, child: subEventsSpec });
+  }
+  function districtGroups() {
+    return groupSpec({ title: 'Districts by customers off', noun: ['district', 'districts'], kicker: 'Active outages now, by district · value = customers off', base: listSpec('active'), value: 'cust',
+      key: function (o) { return o.district; }, label: function (g) { return g.key; }, sub: function (g) { return plural(g.n, 'outage'); },
+      colour: function (g) { return CLASS[worst(g)].c; }, child: districtSpec });
+  }
+  function subColour(code) {
+    var act = state.D.outages.filter(function (o) { return isActive(o) && o.sub === code; });
+    if (act.some(function (o) { return cls(o) === 'major'; }) || state.D.feeders.some(function (f) { return f.sub === code && f.load >= OVER_PCT; })) return 'var(--p1)';
+    return act.some(function (o) { return cls(o) === 'unplanned'; }) ? 'var(--p2)' : 'var(--p4)';
+  }
+
+  /* ── build the board once ─────────────────────────────────────────────── */
+  var R = {};
+  function panel(cls, title, sub, onOpen) {
+    var more = h('button', { class: 'db-more', type: 'button', title: 'Open the details of ' + title.toLowerCase(), onclick: function (e) { e.stopPropagation(); onOpen(more); } }, 'Details', chev());
+    var sec = h('section', { class: 'db-panel ' + cls, 'aria-label': title },
+      h('div', { class: 'db-ph' }, h('h2', null, title), h('div', { class: 'db-ph-r' }, sub, more)));
+    sec.addEventListener('click', function (e) { if (e.target.closest('.is-click, button, [role=button], a')) return; onOpen(sec); });
+    sec.style.cursor = 'pointer';
+    for (var i = 4; i < arguments.length; i++) add(sec, arguments[i]);
+    return sec;
+  }
+  function wavePaths() {   // three phases, 120 degrees apart: the mains, drifting behind the hero
+    return [0, 1, 2].map(function (p) {
+      var d = '';
+      for (var x = 0; x <= 1200; x += 6) d += (x ? 'L' : 'M') + x + ' ' + (50 + 34 * Math.sin(x / 1200 * Math.PI * 2 * 6 + p * Math.PI * 2 / 3)).toFixed(1);
+      return svg('path', { d: d });
+    });
+  }
+  function build() {
+    var board = $('board');
+    R.ring = svg('svg', { class: 'db-ring', viewBox: '0 0 120 120', role: 'img', 'aria-label': 'Outer ring: share of customers with supply. Inner ring: customers off supply, by class.' });
+    R.heroBig = h('span', null, '—');
+    R.heroLine = h('span', { class: 'gx-hero-line' });
+    R.heroChips = h('div', { class: 'db-hero-sub' });
+    R.heroMain = mainBtn('hero', function (b) { Detail.open(R.heroSpec, b); }, h('span', { class: 'db-k' }, 'Customers with supply · now'), h('span', { class: 'db-big' }, R.heroBig, h('small', null, '%')), R.heroLine);
+    R.hero = card(h('div', { class: 'db-hero' },
+      h('div', { class: 'gx-wave-box', 'aria-hidden': 'true' }, svg('svg', { class: 'gx-wave', viewBox: '0 0 1200 100', preserveAspectRatio: 'none' }, wavePaths())),
+      h('div', { class: 'db-hero-text' }, R.heroMain, R.heroChips),
+      R.ring, h('span', { class: 'db-go', 'aria-hidden': 'true' }, chev())), function () { Detail.open(R.heroSpec, R.heroMain); });
+
+    var TILES = [['active', 'Active outages', 'tone-p2'], ['off', 'Customers off', 'tone-nt'], ['crews', 'Crews dispatched', 'tone-vi'], ['restore', 'Avg restoration', 'tone-ok'], ['hot', 'Feeders ≥ 90% load', 'tone-p3']];
+    R.tiles = {};
+    var tiles = h('div', { class: 'db-tiles' });
+    TILES.forEach(function (d, i) {
+      var t = { v: h('span'), s: h('div', { class: 'db-tile-s' }), bar: h('div', { class: 'db-tile-bar', 'aria-hidden': 'true' }), barI: h('i') };
+      if (d[0] === 'off') { t.mix = h('span', { class: 'gx-mix' }); t.bar.append(t.mix); } else t.bar.append(t.barI);
+      t.main = mainBtn('tile.' + d[0], function (b) { Detail.open(t.spec, b); }, h('span', { class: 'db-tile-k', title: d[1] }, d[1]), h('span', { class: 'db-tile-v' }, t.v));
+      t.el = card(h('div', { class: 'db-tile ' + d[2], style: { '--i': i } }, t.main, t.s, t.bar,
+        h('span', { class: 'db-go', 'aria-hidden': 'true' }, chev())), function () { Detail.open(t.spec, t.main); });
+      R.tiles[d[0]] = t;
+      tiles.append(t.el);
+    });
+    board.append(h('div', { class: 'db-gauges' }, R.hero, tiles));
+
+    R.tmSub = h('small'); R.tm = h('div', { class: 'db-tm-body' });
+    R.tmCap = h('button', { type: 'button', class: 'db-tm-cap', 'aria-live': 'off', onclick: function (e) { e.stopPropagation(); var s = state.spot.items[state.spot.i]; if (s) Detail.open(s.spec, R.tmCap); } });
+    board.append(panel('db-map', 'Customers off supply by cause', R.tmSub, function (el) { Detail.open(causeGroups(), el); }, R.tm, R.tmCap));
+
+    R.tlLegend = h('div', { class: 'db-legend' }); R.tl = h('div', { class: 'db-tl-body' }); R.tlX = h('div', { class: 'db-tl-x' });
+    board.append(panel('db-trend', 'System load', h('small', null, 'MW · 15 min · 24 h + 3 h ahead'), function (el) { Detail.open(listSpec('load'), el); }, R.tlLegend, R.tl, R.tlX));
+
+    R.feed = h('ul', { class: 'db-feed' });
+    board.append(panel('db-feedp', 'Network events', h('small', null, h('span', { class: 'db-live' }, 'LIVE')), function (el) { Detail.open(listSpec('events'), el); }, R.feed));
+
+    R.stSub = h('small'); R.st = h('div', { class: 'db-st-row', style: { '--n': STAGES.length } });
+    board.append(panel('db-stages', 'Restoration workflow', R.stSub, function (el) { Detail.open(stageGroups(), el); }, R.st));
+
+    R.r1 = h('ul', { class: 'db-rank' }); R.r2 = h('ul', { class: 'db-rank' }); R.r3 = h('ul', { class: 'db-rank' });
+    R.r1Sub = h('small'); R.r2Sub = h('small'); R.r3Sub = h('small');
+    board.append(panel('db-r1', 'Feeders by load', R.r1Sub, function (el) { Detail.open(listSpec('feeders'), el); }, R.r1));
+    board.append(panel('db-r2', 'Substations by events', R.r2Sub, function (el) { Detail.open(subGroups(), el); }, R.r2));
+    board.append(panel('db-r3', 'Districts by customers off', R.r3Sub, function (el) { Detail.open(districtGroups(), el); }, R.r3));
+  }
+
+  /* ── render ───────────────────────────────────────────────────────────── */
+  function render() {
+    var board = $('board');
+    if (!state.entered) {
+      state.entered = true;
+      if (!still()) { board.classList.add('is-enter'); state.timers.enter = setTimeout(function () { board.classList.remove('is-enter'); }, ENTER_MS); }
+    }
+    var fk = focusKey();
+    state.cards = [];
+    $('stamp').textContent = 'Updated ' + new Date(state.now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    // content that sets row heights first, then the panels that measure the space they got
+    renderAlarm(); renderHero(); renderTiles(); renderStages(); renderMap(); renderTrend(); renderFeed(); renderRanks();
+    refocus(fk);
+  }
+  /* a re-render rebuilds rows and tiles; keyboard focus follows its data-key to the new element */
+  function focusKey() { var a = document.activeElement; return a && $('board').contains(a) && a.dataset ? a.dataset.key || null : null; }
+  function refocus(key) {
+    if (key == null) return;
+    var again = $('board').querySelector('[data-key="' + (window.CSS && CSS.escape ? CSS.escape(key) : key) + '"]');
+    if (again && again !== document.activeElement) again.focus({ preventScroll: true });
+  }
+
+  /* alarm: unacknowledged act-now items in one flat banner; never stacked, never glowing */
+  function unacked(kind) {
+    return kind === 'feeders' ? function (f) { return f.load >= OVER_PCT && !state.acked['f.' + f.id]; } : function (o) { return isActive(o) && cls(o) === 'major' && !state.acked['o.' + o.id]; };
+  }
+  function renderAlarm() {
+    var box = $('alarm'), fs = where('feeders', 'Overloaded feeders, not acknowledged', 'At or above 100 % of rating · act now', unacked('feeders'));
+    var os = where('outages', 'Major outages, not acknowledged', 'Unplanned, 1,000+ customers off · act now', unacked('outages'), 'count');
+    var F = rowsOf(fs), O = rowsOf(os);
+    if (!F.length && !O.length) { box.hidden = true; fill(box); return; }
+    var items = F.map(function (f) {
+      var b = h('b'), el = h('button', { type: 'button', class: 'gx-alarm-i', 'data-key': 'alarm.' + f.id, title: f.note || 'Feeder ' + f.id, onclick: function () { Detail.open(feederRecord(f.id), el); } }, f.id + ' at ', b, f.note ? ' · ' + f.note.charAt(0).toLowerCase() + f.note.slice(1) : '');
+      setNum(b, 'alarm.' + f.id, f.load, pct0, feederRecord(f.id), 'alarm ' + f.id);
+      return el;
+    }).concat(O.map(function (o) {
+      var b = h('b'), spec = recordSpec(o, function (x) { return x.customers; }), el = h('button', { type: 'button', class: 'gx-alarm-i', 'data-key': 'alarm.' + o.id, onclick: function () { Detail.open(spec, el); } }, o.causeLabel + ' on ' + o.feeder + ' · ', b, ' customers off');
+      setNum(b, 'alarm.' + o.id, o.customers, num, spec, 'alarm ' + o.id);
+      return el;
+    }));
+    fill(box, h('span', { class: 'gx-alarm-k' }, h('span', { class: 'db-beat', 'aria-hidden': 'true' }), 'Act now'),
+      F.length ? link(fs, F.length, F.length === 1 ? ' feeder over 100 % of rating' : ' feeders over 100 % of rating', 'alarm.feeders') : null,
+      O.length ? link(os, O.length, O.length === 1 ? ' new major outage' : ' new major outages', 'alarm.outages') : null,
+      h('span', { class: 'gx-alarm-items' }, items),
+      h('button', { type: 'button', class: 'gx-ack', 'data-key': 'alarm.ack', title: 'Demo: the acknowledgement stays in this page. A real board sends it to SCADA / OMS.',
+        onclick: function () { F.forEach(function (f) { state.acked['f.' + f.id] = true; }); O.forEach(function (o) { state.acked['o.' + o.id] = true; }); render(); R.heroMain.focus({ preventScroll: true }); } }, 'Acknowledge'));
+    if (box.hidden) {   // slides in when it appears, not on every refresh
+      box.hidden = false;
+      if (!still()) { box.classList.remove('is-in'); void box.offsetWidth; box.classList.add('is-in'); }
+    }
+  }
+
+  function renderHero() {
+    var spec = R.heroSpec = listSpec('off'), act = rowsOf(spec), share = AGG.share(act), off = AGG.cust(act), by = { major: 0, unplanned: 0, planned: 0 };
+    act.forEach(function (o) { by[cls(o)] += o.customers; });
+    setNum(R.heroBig, 'hero', share, pct2, spec, 'hero');
+    var tone = share >= 99.5 ? 'ok' : share >= 98 ? 'p3' : share >= 95 ? 'p2' : 'p1';
+    R.hero.className = R.hero.className.replace(/\btone-\w+\b/g, '').trim() + ' tone-' + tone;
+    var sup = h('b');
+    fill(R.heroLine, sup, ' of ' + num(TOTAL) + ' customers supplied');
+    R.heroLine.title = num(TOTAL - off) + ' of ' + num(TOTAL) + ' customers supplied';
+    setNum(sup, 'hero.supplied', TOTAL - off, num, listSpec('off', 'supplied'), 'hero supplied');
+
+    // outer ring = the true share of customers with supply; inner ring = who is off, by class
+    var C1 = 2 * Math.PI * 52, C2 = 2 * Math.PI * 40, okLen = C1 * share / 100;
+    fill(R.ring, svg('title', null, 'Outer ring: customers with supply. Inner ring: customers off supply, by class.'),
+      svg('circle', { class: 'db-ring-halo', cx: 60, cy: 60, r: 58 }),
+      svg('circle', { class: 'gx-ring-track', cx: 60, cy: 60, r: 52 }),
+      svg('circle', { class: 'gx-ring-ok', cx: 60, cy: 60, r: 52, 'stroke-dasharray': Math.max(0, okLen - 1.5) + ' ' + C1, transform: 'rotate(-90 60 60)' }),
+      off ? svg('circle', { class: 'gx-ring-gap', cx: 60, cy: 60, r: 52, 'stroke-dasharray': Math.max(2.5, C1 - okLen - 1.5) + ' ' + C1, 'stroke-dashoffset': -(okLen + .5), transform: 'rotate(-90 60 60)' }) : null,
+      svg('circle', { class: 'db-ring-track', cx: 60, cy: 60, r: 40 }),
+      svg('text', { class: 'gx-ring-lbl', x: 60, y: 58 }, 'OFF'), svg('text', { class: 'gx-ring-lbl', x: 60, y: 68 }, 'SUPPLY'));
+    var acc = 0, total = off || 1;
+    CLASSES.forEach(function (k) {
+      var len = C2 * by[k] / total;
+      if (len > 0) R.ring.append(svg('circle', { class: 'db-ring-seg', cx: 60, cy: 60, r: 40, stroke: CLASS[k].c, 'stroke-dasharray': Math.max(.5, len - 2) + ' ' + C2, 'stroke-dashoffset': -acc, transform: 'rotate(-90 60 60)' }));
+      acc += len;
+    });
+    // phase-locked: the same angle after every re-render, no jump
+    var orbit = svg('g', { class: 'db-orbit' }, svg('circle', { cx: 60, cy: 8, r: 2.6 }));
+    orbit.style.animationDelay = -(Date.now() % 7000) + 'ms';
+    R.ring.append(orbit);
+    R.ring.querySelector('.db-ring-halo').style.animationDelay = -(Date.now() % 60000) + 'ms';
+
+    R.heroChips.replaceChildren.apply(R.heroChips, CLASSES.map(function (k) {
+      var cspec = listSpec(k, 'cust'), b = h('b'), el = h('button', { type: 'button', class: 'gx-hchip', 'data-key': 'hc.' + k, style: { '--c': by[k] ? CLASS[k].c : 'var(--faint)' }, title: VIEWS[k].kicker,
+        onclick: function (e) { e.stopPropagation(); Detail.open(cspec, el); } }, h('i'), CLASS[k].label, b);
+      setNum(b, 'hero.' + k, by[k], num, cspec, 'hero chip ' + k);
+      return el;
+    }));
+  }
+
+  function link(spec, n, label, key) {
+    var b = h('b'), el = h('button', { type: 'button', class: 'gx-link', 'data-key': key, title: spec.kicker, onclick: function (e) { e.stopPropagation(); Detail.open(spec, el); } }, b, label);
+    setNum(b, key, n, num, spec, key);
+    return el;
+  }
+  function flag(spec, n, label, key) {   // red pill: only when there is something to act on
+    if (!n) return link(spec, n, label, key);
+    var b = h('b'), el = h('button', { type: 'button', class: 'gx-flag', 'data-key': key, title: spec.kicker, onclick: function (e) { e.stopPropagation(); Detail.open(spec, el); } }, h('span', { class: 'db-beat', 'aria-hidden': 'true' }), b, label);
+    setNum(b, key, n, num, spec, key);
+    return el;
+  }
+  function barTo(t, frac) { t.barI.style.transform = 'scaleX(' + Math.max(0, Math.min(1, frac)).toFixed(3) + ')'; }
+  function renderTiles() {
+    var T = R.tiles, act = rowsOf(listSpec('active'));
+    var nMaj = act.filter(VIEWS.major.test).length, nPlan = act.filter(VIEWS.planned.test).length;
+
+    T.active.spec = listSpec('active');
+    setNum(T.active.v, 'tile.active', act.length, num, T.active.spec, 'tile active outages');
+    fill(T.active.s, flag(listSpec('major'), nMaj, ' major', 'tile.major'), ' · ', link(listSpec('planned'), nPlan, ' planned', 'tile.planned'));
+    barTo(T.active, act.length ? (act.length - nPlan) / act.length : 0);
+
+    var off = AGG.cust(act), by = { major: 0, unplanned: 0, planned: 0 };
+    act.forEach(function (o) { by[cls(o)] += o.customers; });
+    T.off.spec = listSpec('off', 'cust');
+    setNum(T.off.v, 'tile.off', off, num, T.off.spec, 'tile customers off');
+    fill(T.off.s, h('b', null, (off / TOTAL * 100).toFixed(2) + '%'), ' of ' + num(TOTAL) + ' customers');
+    T.off.mix.replaceChildren.apply(T.off.mix, CLASSES.filter(function (k) { return by[k]; }).map(function (k) { return h('i', { style: { flex: String(by[k]), '--c': CLASS[k].c }, title: CLASS[k].label + ' ' + num(by[k]) }); }));
+
+    var crews = state.D.crews, disp = crews.filter(dispatched).length, avail = crews.filter(VIEWS.available.test).length;
+    T.crews.spec = listSpec('crews');
+    setNum(T.crews.v, 'tile.crews', disp, num, T.crews.spec, 'tile crews dispatched');
+    fill(T.crews.s, 'of ', link(listSpec('shift'), crews.length, ' on shift', 'tile.shift'), ' · ', link(listSpec('available'), avail, ' free', 'tile.available'));
+    barTo(T.crews, crews.length ? disp / crews.length : 0);
+
+    T.restore.spec = listSpec('restore');
+    var rs = rowsOf(T.restore.spec), avg = AGG.avgmin(rs);
+    setNum(T.restore.v, 'tile.restore', avg, dur, T.restore.spec, 'tile avg restoration');
+    T.restore.el.classList.toggle('tone-ok', avg <= TARGET_MIN); T.restore.el.classList.toggle('tone-p3', avg > TARGET_MIN);
+    fill(T.restore.s, link(listSpec('restore', 'count'), rs.length, ' restored', 'tile.restored'), ' · target ', h('b', null, dur(TARGET_MIN)));
+    barTo(T.restore, avg / TARGET_MIN);
+
+    var F = state.D.feeders, hot = F.filter(VIEWS.hot.test).length, over = F.filter(VIEWS.over.test).length;
+    T.hot.spec = listSpec('hot');
+    setNum(T.hot.v, 'tile.hot', hot, num, T.hot.spec, 'tile feeders hot');
+    fill(T.hot.s, flag(listSpec('over'), over, ' over 100%', 'tile.over'), ' · of ', link(listSpec('feeders'), F.length, '', 'tile.feeders'));
+    barTo(T.hot, F.length ? hot / F.length : 0);
+  }
+
+  /* treemap (squarified) */
+  function squarify(values, W, H) {
+    var total = values.reduce(function (s, v) { return s + v; }, 0), out = [], x = 0, y = 0, w = W, hgt = H;
+    if (!total || W <= 0 || H <= 0) return values.map(function () { return { x: 0, y: 0, w: 0, h: 0 }; });
+    var sizes = values.map(function (v) { return v * W * H / total; }), row = [], i = 0;
+    function worstRatio(r, side) { var s = 0, mx = 0, mn = Infinity; r.forEach(function (v) { s += v; mx = Math.max(mx, v); mn = Math.min(mn, v); }); return Math.max(side * side * mx / (s * s), (s * s) / (side * side * mn)); }
+    function lay(r) {
+      var s = r.reduce(function (a, b) { return a + b; }, 0);
+      if (w >= hgt) { var cw = s / hgt, cy = y; r.forEach(function (v) { out.push({ x: x, y: cy, w: cw, h: v / cw }); cy += v / cw; }); x += cw; w -= cw; }
+      else { var ch = s / w, cx = x; r.forEach(function (v) { out.push({ x: cx, y: y, w: v / ch, h: ch }); cx += v / ch; }); y += ch; hgt -= ch; }
+    }
+    while (i < sizes.length) {
+      var side = Math.min(w, hgt);
+      if (!row.length || worstRatio(row.concat(sizes[i]), side) <= worstRatio(row, side)) { row.push(sizes[i]); i += 1; } else { lay(row); row = []; }
+    }
+    if (row.length) lay(row);
+    return out;
+  }
+  function renderMap() {
+    var fk = focusKey();
+    drawMap();
+    refocus(fk);
+  }
+  function drawMap() {
+    var act = rowsOf(listSpec('active')), off = AGG.cust(act), MAX = 11;
+    var groups = group(act, function (o) { return o.cause; }).sort(function (a, b) { return b.cust - a.cust; });
+    var shown = groups.slice(0, MAX), rest = groups.slice(MAX);
+    var items = shown.map(function (g) { return { key: g.key, g: g, v: g.cust, spec: causeSpec(g.key) }; });
+    if (rest.length) {
+      var keys = rest.map(function (g) { return g.key; });
+      items.push({ key: 'rest', rest: rest, v: sum(rest, function (g) { return g.cust; }), spec: where('outages', 'Other causes', 'Active outages in the smaller causes · now', function (o) { return isActive(o) && keys.indexOf(o.cause) >= 0; }, 'cust') });
+    }
+    R.tmSub.textContent = plural(groups.length, 'cause') + ' · ' + num(off) + ' cust. · now';
+    var keep = state.spot.items[state.spot.i] && state.spot.items[state.spot.i].key;
+    var W = R.tm.clientWidth, H = R.tm.clientHeight;
+    var rects = squarify(items.map(function (it) { return it.v; }), W, H);
+    state.spot.items = [];
+    R.tm.replaceChildren();
+    state.cards = state.cards.filter(function (c) { return document.body.contains(c.el); });   // a redraw replaces its own numbers
+    if (!items.length) { R.tm.append(h('div', { class: 'db-none' }, 'Everyone has supply. Quiet network.')); fill(R.tmCap); return; }
+    items.forEach(function (it, i) {
+      var r = rects[i], gap = 2, area = r.w * r.h;
+      var size = area < 900 ? 'is-micro' : area < 2600 ? 'is-tiny' : area < 7000 ? 'is-small' : '';
+      var k = it.g ? worst(it.g) : 'unplanned', label = it.g ? DEMO.CAUSE[it.key] : '+' + it.rest.length + ' more';
+      var nEl = h('span', { class: 'db-tm-n' });
+      var tile = h('button', { type: 'button', 'data-key': 'tm.' + it.key, class: 'db-tm-tile ' + size + (it.rest ? ' is-rest' : ''), style: { left: (r.x + gap / 2) + 'px', top: (r.y + gap / 2) + 'px', width: Math.max(0, r.w - gap) + 'px', height: Math.max(0, r.h - gap) + 'px', '--c': CLASS[k].c, '--i': i, '--fs': Math.max(13, Math.min(34, Math.sqrt(area) / 5)) + 'px' },
+        title: label + ': ' + num(it.v) + ' customers off' + (it.g ? ' in ' + plural(it.g.n, 'outage') : ''),
+        onclick: function (e) { e.stopPropagation(); Detail.open(it.spec, tile); },
+        onmouseenter: function () { spotTo(i, true); }, onfocus: function () { spotTo(i, true); },
+        onmouseleave: function () { state.spot.hold = false; }, onblur: function () { state.spot.hold = false; } },
+        h('span', { class: 'db-tm-name' }, label), nEl, it.g ? h('span', { class: 'gx-tm-sub' }, plural(it.g.n, 'outage')) : null,
+        it.g ? h('span', { class: 'db-tm-mix', 'aria-hidden': 'true' }, CLASSES.map(function (q) { return it.g.by[q] ? h('i', { style: { flex: String(it.g.by[q]), background: CLASS[q].c } }) : null; })) : null);
+      setNum(nEl, 'tm.' + it.key, it.v, num, it.spec, 'cause ' + label);
+      R.tm.append(tile);
+      state.spot.items.push({ key: it.key, it: it, el: tile, k: k, n: it.v, off: off, label: label, spec: it.spec });
+    });
+    var idx = -1;
+    state.spot.items.forEach(function (s, i) { if (s.key === keep) idx = i; });
+    state.spot.i = idx >= 0 ? idx : 0;
+    applySpot();
+  }
+  /* the spotlight walks the biggest causes and reads them out underneath */
+  function applySpot() {
+    var items = state.spot.items; if (!items.length) return;
+    items.forEach(function (x, k) { x.el.classList.toggle('is-spot', k === state.spot.i); });
+    var s = items[state.spot.i], g = s.it.g, top = g ? g.rows.slice().sort(function (a, b) { return b.customers - a.customers; })[0] : null;
+    fill(R.tmCap, pill(CLASS[s.k].c, CLASS[s.k].pill), h('span', null, s.label), h('b', null, num(s.n)), h('span', null, 'customers · ' + Math.round(s.n / (s.off || 1) * 100) + '% of off'),
+      g ? h('span', null, plural(g.n, 'outage') + ' · biggest ' + top.feeder) : null);
+    R.tmCap.setAttribute('aria-label', 'Open ' + s.label);
+  }
+  function spotTo(i, hold) {
+    var n = state.spot.items.length; if (!n) return;
+    state.spot.i = ((i % n) + n) % n;
+    if (hold) state.spot.hold = true;
+    applySpot();
+  }
+  function spotNext() {
+    clearTimeout(state.spot.timer); state.spot.timer = null;
+    if (still() || document.hidden) return;   // reduced motion: the spotlight stays put, hover still works
+    state.spot.timer = setTimeout(function () {
+      var n = Math.min(6, state.spot.items.length);
+      if (n && !state.spot.hold && !Detail.isOpen()) spotTo((state.spot.i + 1) % n);
+      spotNext();
+    }, SPOT_MS);
+  }
+
+  /* load curve */
+  function renderTrend() {
+    var rs = state.readings, n = rs.length, ni = 0;
+    rs.forEach(function (r, i) { if (r.actual != null) ni = i; });
+    var vals = [];
+    rs.forEach(function (r) { vals.push(r.forecast); if (r.actual != null) vals.push(r.actual); });
+    var lo = Math.floor((Math.min.apply(null, vals) - 80) / 100) * 100, hi = Math.ceil((Math.max.apply(null, vals) + 40) / 100) * 100;
+    var W = 1000, H = 300;
+    function X(i) { return i / (n - 1) * W; }
+    function Y(v) { return H - (v - lo) / (hi - lo) * H; }
+    function path(p) { return p.map(function (q, i) { return (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join(' '); }
+    var pf = rs.map(function (r, i) { return [X(i), Y(r.forecast)]; });
+    var pa = rs.slice(0, ni + 1).map(function (r, i) { return [X(i), Y(r.actual)]; });
+    var defs = svg('defs', null, svg('linearGradient', { id: 'gxArea', x1: 0, y1: 0, x2: 0, y2: 1 }, svg('stop', { offset: '0', style: 'stop-color: var(--in); stop-opacity: .2' }), svg('stop', { offset: '1', style: 'stop-color: var(--in); stop-opacity: 0' })));
+    var grid = [0, .25, .5, .75].map(function (f) { return svg('line', { class: 'db-tl-grid', x1: 0, x2: W, y1: f * H, y2: f * H }); });
+    var area = svg('path', { class: 'db-tl-area', d: path(pa) + ' L' + X(ni).toFixed(1) + ' ' + H + ' L0 ' + H + ' Z', fill: 'url(#gxArea)' });
+    var lf = svg('path', { class: 'gx-fc', d: path(pf) });
+    var la = svg('path', { class: 'db-tl-line', d: path(pa), style: 'stroke: var(--in)', pathLength: 1 });
+    var s = svg('svg', { class: 'db-tl-svg', viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', 'aria-hidden': 'true' }, defs, grid, area, lf, la);
+    var xNow = X(ni) / W * 100, now = rs[ni];
+    var ahead = h('div', { class: 'gx-ahead', style: { left: xNow + '%' } }, h('span', null, 'now'));
+    var dot = h('span', { class: 'gx-dot', style: { left: xNow + '%', top: (Y(now.actual) / H * 100) + '%' } });
+    var ys = [1, .5].map(function (f) { return h('span', { class: 'db-tl-y', style: { top: ((1 - f) * 100) + '%' } }, num(lo + (hi - lo) * f)); });
+    var cross = h('div', { class: 'db-tl-cross', hidden: true }), tip = h('div', { class: 'db-tl-tip', hidden: true });
+    fill(R.tl, s, ahead, dot, ys, cross, tip);
+    // phase-lock the live ping so a re-render does not restart it
+    requestAnimationFrame(function () { var a = dot.getAnimations ? dot.getAnimations({ subtree: true }) : []; a.forEach(function (x) { x.currentTime = Date.now() % 1800; }); });
+
+    var L = [['actual', 'Actual', 'gx-sw-a', mw], ['fcst', 'Forecast', 'gx-sw-f', mw], ['dev', 'vs forecast', null, signed], ['peak', 'Peak 24 h', null, mw]];
+    R.tlLegend.replaceChildren.apply(R.tlLegend, L.map(function (d) {
+      var spec = listSpec('load', d[0]), b = h('b'), el = h('button', { type: 'button', class: 'gx-leg', 'data-key': 'lg.' + d[0], title: 'Open the load readings', onclick: function (e) { e.stopPropagation(); Detail.open(spec, el); } }, d[2] ? h('i', { class: d[2] }) : null, d[1], b);
+      setNum(b, 'lg.' + d[0], AGG[d[0]](rs), d[3], spec, 'legend ' + d[1]);
+      return el;
+    }));
+    var ticks = [];
+    rs.forEach(function (r, i) { var d = new Date(r.ts), at = X(i) / W * 100; if (d.getMinutes() === 0 && d.getHours() % 6 === 0) ticks.push(h('span', { style: { left: at + '%', transform: at < 5 ? 'none' : at > 95 ? 'translateX(-100%)' : 'translateX(-50%)' } }, clock(r.ts))); });
+    R.tlX.replaceChildren.apply(R.tlX, ticks);
+
+    var hover = -1;
+    R.tl.onmousemove = function (e) {
+      var box = R.tl.getBoundingClientRect(), f = (e.clientX - box.left) / box.width;
+      hover = Math.max(0, Math.min(n - 1, Math.round(f * (n - 1))));
+      var x = (hover / (n - 1)) * box.width, r = rs[hover];
+      cross.hidden = false; tip.hidden = false; cross.style.left = x + 'px';
+      tip.style.left = Math.min(box.width - 146, Math.max(0, x + 8)) + 'px';
+      fill(tip, h('div', null, h('b', null, dayClock(r.ts))), h('div', null, 'Actual ', h('b', null, r.actual == null ? 'ahead' : mw(r.actual))), h('div', null, 'Forecast ', h('b', null, mw(r.forecast))),
+        r.actual != null ? h('div', null, 'Δ ', h('b', null, signed((r.actual - r.forecast) / r.forecast * 100))) : null, h('div', null, 'click: events this hour'));
+    };
+    R.tl.onmouseleave = function () { cross.hidden = true; tip.hidden = true; hover = -1; };
+    R.tl.onclick = function (e) {
+      e.stopPropagation();
+      if (hover < 0) { Detail.open(listSpec('load'), R.tl); return; }
+      Detail.open(hourSpec(Math.floor(rs[hover].ts / HOUR) * HOUR), R.tl);
+    };
+  }
+
+  /* live event feed */
+  function renderFeed() {
+    var ev = rowsOf(listSpec('events')).slice(0, 18), seen = state.seenFeed;
+    state.seenFeed = new Set(ev.map(function (x) { return x.id; }));
+    R.feed.replaceChildren.apply(R.feed, ev.length ? ev.map(function (x, i) {
+      var fresh = seen && !seen.has(x.id) && !still(), c = evColour(x);
+      return h('li', { class: 'db-fi' + (fresh ? ' is-new' : ''), 'data-key': x.id, style: { '--c': c, '--i': i }, tabindex: 0, role: 'button', 'aria-label': x.title + ' on ' + x.feeder + ', ' + ago(x.ts) + ' ago',
+        onclick: function (e) { e.stopPropagation(); Detail.open(recordSpec(x), e.currentTarget); },
+        onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); Detail.open(recordSpec(x), e.currentTarget); } } },
+        pill(c, TYPE[x.type].pill),
+        h('div', { style: { 'min-width': 0 } }, h('div', { class: 'db-fi-t', title: x.title + ' · ' + x.feeder }, x.title + ' · ' + x.feeder), h('div', { class: 'db-fi-m' }, x.sub + ' · ' + x.subName)),
+        h('div', { class: 'db-fi-r' }, ago(x.ts), h('br'), evAmount(x)));
+    }) : [h('li', { class: 'db-none' }, 'No events in 24 h. Quiet network.')]);
+    fitRows(R.feed);
+  }
+
+  /* restoration workflow */
+  function renderStages() {
+    var act = rowsOf(listSpec('active')), restored = rowsOf(listSpec('restored'));
+    var counts = [0, 0, 0, 0, 0, 0], cust = [0, 0, 0, 0, 0, 0], oldest = [], majors = [0, 0, 0, 0, 0, 0];
+    act.forEach(function (o) { counts[o.stage] += 1; cust[o.stage] += o.customers; oldest[o.stage] = Math.min(oldest[o.stage] || Infinity, o.reported); if (cls(o) === 'major') majors[o.stage] += 1; });
+    counts[5] = restored.length; cust[5] = AGG.cust(restored);
+    var max = Math.max.apply(null, counts.slice(0, 5)) || 1;
+    R.stSub.textContent = num(act.length) + ' active · ' + num(restored.length) + ' restored in 24 h';
+    var run = h('i'); run.style.animationDelay = -(Date.now() % 5000) + 'ms';
+    R.st.replaceChildren(h('div', { class: 'db-st-line', 'aria-hidden': 'true' }, run));
+    STAGES.forEach(function (name, i) {
+      var done = i === 5, n = counts[i], heat = done ? 0 : n / max, spec = stageSpec(i);
+      var nEl = h('span', { class: 'db-st-n' }), cEl = h('b'), node = h('span', { class: 'db-st-node', 'aria-hidden': 'true' }, h('i'));
+      if (n && !done) node.style.animationDelay = -(Date.now() % ((3.2 - heat * 1.2) * 1000)) + 'ms';
+      var main = mainBtn('st.' + i, function (b) { Detail.open(spec, b); }, nEl, node, h('span', { class: 'db-st-l', title: name }, name),
+        h('span', { class: 'gx-st-s', title: num(cust[i]) + ' customers' }, cEl, done ? ' cust · last 24 h' : n ? ' cust · oldest ' + ago(oldest[i]) : ' cust'));
+      main.classList.add('gx-st-main');
+      var el = card(h('div', { class: 'db-st' + (done ? ' is-done' : n ? ' is-hot' : ''), style: { '--heat': heat.toFixed(2), '--i': i } },
+        main, majors[i] ? flag(stageMajorSpec(i), majors[i], ' major', 'st.major.' + i) : null), function () { Detail.open(spec, main); });
+      setNum(nEl, 'st.' + i, n, num, spec, 'stage ' + name);
+      setNum(cEl, 'stc.' + i, cust[i], num, stageSpec(i, 'cust'), 'stage customers ' + name);
+      R.st.append(el);
+    });
+  }
+
+  /* rankings */
+  function renderRanks() {
+    var F = rowsOf(listSpec('feeders'));
+    R.r1Sub.textContent = '% of rating · now · ' + F.length + ' feeders';
+    rank(R.r1, F.slice(0, 8).map(function (f) { return { key: 'f.' + f.id, name: f.id, sub: f.subName, v: f.load, fmt: pct0, w: Math.min(1, f.load / 110), c: loadColour(f.load), spec: feederRecord(f.id), ticks: true }; }));
+
+    var subs = group(rowsOf(listSpec('events')), function (e) { return e.sub; }).sort(function (a, b) { return b.n - a.n || a.key.localeCompare(b.key); });
+    var mx = subs.length ? subs[0].n : 1;
+    R.r2Sub.textContent = 'events · 24 h · ' + plural(subs.length, 'substation');
+    rank(R.r2, subs.slice(0, 8).map(function (g) { return { key: 's.' + g.key, name: g.key, sub: DEMO.SUBNAME[g.key], v: g.n, fmt: num, w: g.n / mx, c: subColour(g.key), spec: subEventsSpec(g.key) }; }));
+
+    var ds = group(rowsOf(listSpec('active')), function (o) { return o.district; }).sort(function (a, b) { return b.cust - a.cust; });
+    var dm = ds.length ? ds[0].cust : 1, dc = {};
+    DEMO.DISTRICTS.forEach(function (d) { dc[d.name] = d.customers; });
+    R.r3Sub.textContent = 'customers off · now · ' + ds.length + ' of ' + DEMO.DISTRICTS.length;
+    rank(R.r3, ds.slice(0, 8).map(function (g) { return { key: 'd.' + g.key, name: g.key, sub: plural(g.n, 'outage') + ' · ' + (g.cust / dc[g.key] * 100).toFixed(1) + '%', v: g.cust, fmt: num, w: g.cust / dm, c: CLASS[worst(g)].c, spec: districtSpec(g.key) }; }));
+  }
+  function rank(ul, items) {
+    ul.replaceChildren.apply(ul, items.length ? items.map(function (it, i) {
+      var v = h('span', { class: 'db-rk-v' }), bar = h('i');
+      var li = h('li', { class: 'db-rk', 'data-key': it.key, style: { '--c': it.c, '--i': i } }, h('span', { class: 'db-rk-i' }, i + 1),
+        h('span', { class: 'db-rk-name', title: it.name + ' · ' + it.sub }, it.name, h('small', null, it.sub)),
+        h('span', { class: 'db-rk-bar', 'aria-hidden': 'true' }, bar, it.ticks ? [h('span', { class: 'gx-tick', style: { left: (HOT_PCT / 110 * 100) + '%' } }), h('span', { class: 'gx-tick', style: { left: (OVER_PCT / 110 * 100) + '%' } })] : null), v);
+      clickable(li, function (el) { Detail.open(it.spec, el); }, it.name + ': ' + it.fmt(it.v));
+      setNum(v, 'rk.' + it.key, it.v, it.fmt, it.spec, 'rank ' + it.name);
+      // bars move from the width they had, never from zero on a refresh
+      var prev = state.w[it.key] || 0, next = it.w;
+      state.w[it.key] = next;
+      bar.style.transform = 'scaleX(' + (still() ? next : prev).toFixed(3) + ')';
+      if (!still() && prev !== next) setTimeout(function () { bar.style.transform = 'scaleX(' + next.toFixed(3) + ')'; }, 40);
+      return li;
+    }) : [h('li', { class: 'db-none' }, 'Nothing to rank right now.')]);
+    fitRows(ul);
+  }
+  /* a list shows only the rows that fit whole; the panel's Details has the rest */
+  function fitRows(ul) {
+    var rows = Array.prototype.slice.call(ul.children);
+    rows.forEach(function (li) { li.hidden = false; });
+    var limit = ul.clientHeight;
+    if (!limit || ul.scrollHeight <= limit + 1) return;
+    var top = ul.getBoundingClientRect().top;
+    rows.forEach(function (li) { var r = li.getBoundingClientRect(); if (r.bottom - top > limit + 1) li.hidden = true; });
+  }
+
+  /* refresh line: runs for exactly one poll interval */
+  function runRefreshLine() {
+    var el = $('refresh');
+    el.style.setProperty('--poll', (POLL_MS / 1000) + 's');
+    el.classList.remove('is-run'); void el.offsetWidth; el.classList.add('is-run');
+  }
+
+  /* ── search: words, "phrases", -exclude, field:value, field:>N, IP/CIDR ─ */
+  function ipNum(ip) { var p = String(ip).split('.').map(Number); return p.length === 4 && p.every(function (n) { return n >= 0 && n <= 255; }) ? ((p[0] << 24) >>> 0) + (p[1] << 16) + (p[2] << 8) + p[3] : null; }
+  function parseQuery(q) {
+    var toks = [], re = /(-?)(?:(\w+):)?("([^"]*)"|\S+)/g, m;
+    while ((m = re.exec(q))) {
+      var t = { neg: m[1] === '-', field: m[2] ? m[2].toLowerCase() : null, val: (m[4] != null ? m[4] : m[3]).toLowerCase() };
+      if (t.field && /^\d+$/.test(t.field)) { t.val = t.field + ':' + t.val; t.field = null; }   // a time such as 18:15
+      if (t.val) toks.push(t);
+    }
+    return toks;
+  }
+  /* a word matches at the start of any word, so -planned keeps the unplanned faults and 10.40.4 still finds 10.40.4.11 */
+  function wordHit(text, val) { var t = String(text).toLowerCase(), i = -1; while ((i = t.indexOf(val, i + 1)) >= 0) { if (i === 0 || !/[a-z0-9]/.test(t.charAt(i - 1))) return true; } return false; }
+  function hay(x, K) { var r = K.row(x); return Object.keys(K.fields).map(function (k) { var v = K.fields[k](x); return v == null ? '' : v; }).concat([r.pill, r.title]).join(' ').toLowerCase(); }
+  function tokenHit(x, t, K) {
+    var cidr = /^(\d+\.\d+\.\d+\.\d+)\/(\d+)$/.exec(t.val);
+    if (cidr) { if (!x.ip) return false; var base = ipNum(cidr[1]), bits = +cidr[2], mask = bits ? (~0 << (32 - bits)) >>> 0 : 0, n = ipNum(x.ip); return n != null && ((n & mask) >>> 0) === ((base & mask) >>> 0); }
+    if (t.field) {
+      var get = K.fields[t.field];
+      if (!get) return false;
+      var v = get(x);
+      if (v == null) return false;
+      var cmp = /^([<>]=?)(-?\d+(?:\.\d+)?)$/.exec(t.val);
+      if (cmp) { var a = Number(v), b = Number(cmp[2]); if (isNaN(a)) return false; return cmp[1] === '>' ? a > b : cmp[1] === '>=' ? a >= b : cmp[1] === '<' ? a < b : a <= b; }
+      return wordHit(v, t.val);
+    }
+    return wordHit(hay(x, K), t.val);
+  }
+  function matches(x, toks, K) { return toks.every(function (t) { return tokenHit(x, t, K) !== t.neg; }); }
+
+  function refocusAnywhere(key) { if (key != null) refocus(key); }
+
+  /* ── the detail window ────────────────────────────────────────────────── */
+  var Detail = (function () {
+    var stack = [], opener = null, openerKey = null, timer = null;
+    var dt = $('dt'), scrim = $('dtScrim'), q = $('dtQ'), body = $('dtBody'), count = $('dtCount'), help = $('dtHelp');
+    function top() { return stack[stack.length - 1]; }
+    function open(spec, from) { if (dt.hidden) { opener = from || document.activeElement; openerKey = opener && opener.dataset ? opener.dataset.key || null : null; stack = []; } stack.push({ spec: spec, q: '', shown: PAGE }); show(); }
+    function close() {
+      dt.hidden = true; scrim.hidden = true; stack = [];
+      // the live stream may have rebuilt the card meanwhile: return focus to its replacement
+      if (opener && document.body.contains(opener) && opener.focus) opener.focus(); else refocusAnywhere(openerKey);
+      spotNext();
+    }
+    function back(i) { stack = stack.slice(0, i + 1); show(); }
+    function show() {
+      var f = top(), s = f.spec, K = s.kind === 'list' ? KINDS[KIND_OF[s.src]] : null;
+      dt.hidden = false; scrim.hidden = false;
+      $('dtTitle').textContent = s.title; $('dtKicker').textContent = s.kicker || '';
+      var crumbs = $('dtCrumbs'); crumbs.replaceChildren();
+      stack.forEach(function (x, i) {
+        if (i) crumbs.append(h('span', { 'aria-hidden': 'true' }, '›'));
+        crumbs.append(i === stack.length - 1 ? h('span', { 'aria-current': 'page' }, x.spec.crumb || x.spec.title) : h('button', { type: 'button', onclick: function () { back(i); } }, x.spec.crumb || x.spec.title));
+      });
+      q.value = f.q; q.hidden = s.kind === 'record'; help.hidden = !K;
+      if (K) {
+        q.placeholder = 'Search… e.g. ' + K.eg;
+        fill(help, 'Words match any field · ', h('code', null, 'field:value'), ' (' + K.help + ')', K.numField ? [' · ', h('code', null, K.numField + ':>500')] : null,
+          ' · ', h('code', null, '-word'), ' excludes', K.ip ? [' · IP or CIDR ', h('code', null, '10.40.3.0/24')] : null, ' · ', h('code', null, '"exact phrase"'));
+      } else q.placeholder = 'Filter these groups…';
+      draw();
+      setTimeout(function () { (s.kind === 'record' ? $('dtClose') : q).focus(); }, 20);
+    }
+    function mark(text, toks) {
+      var words = toks.filter(function (t) { return !t.neg && !t.field && !/\//.test(t.val); }).map(function (t) { return t.val; });
+      if (!words.length) return text;
+      var re = new RegExp('(' + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'ig');
+      return String(text).split(re).map(function (part, i) { return i % 2 ? h('mark', { class: 'dt-mark' }, part) : part; });
+    }
+    function summary(s, rows, filtered) {
+      var kind = KIND_OF[s.src], a = s.agg || 'count', out = [];
+      if (kind === 'outage') {
+        var c = AGG.cust(rows);
+        out.push(' · ', h('b', null, num(c)), ' customers');
+        if ((a === 'share' || a === 'supplied') && !filtered) out.push(' off · ', h('b', null, num(TOTAL - c)), ' of ' + num(TOTAL) + ' supplied (', h('b', null, pct2(AGG.share(rows))), '%)');
+        if (a === 'avgmin') out.push(' · avg ', h('b', null, dur(AGG.avgmin(rows))), ' to restore');
+      }
+      if (kind === 'reading' && !filtered) out.push(' · now ', h('b', null, mw(AGG.actual(rows))), ' · forecast ', h('b', null, mw(AGG.fcst(rows))), ' · ', h('b', null, signed(AGG.dev(rows))), ' · peak ', h('b', null, mw(AGG.peak(rows))));
+      return out;
+    }
+    function draw() {
+      var f = top(), s = f.spec, toks = parseQuery(f.q);
+      body.scrollTop = 0;
+      if (s.kind === 'record') { count.textContent = ''; body.replaceChildren(record(s.rec)); return; }
+      if (s.kind === 'groups') {
+        var gs = s.groups(), max = gs.reduce(function (m, g) { return Math.max(m, g.n); }, 1), gq = f.q.toLowerCase();
+        var hits = gs.filter(function (g) { return !gq || (g.label + ' ' + g.sub).toLowerCase().indexOf(gq) >= 0; });
+        fill(count, h('b', null, num(hits.length)), (gq ? ' of ' + num(gs.length) : '') + ' ' + s.noun[hits.length === 1 && !gq ? 0 : 1]);
+        body.replaceChildren(hits.length ? h('ul', { class: 'dt-list' }, hits.slice(0, f.shown).map(function (g, i) {
+          return h('li', { class: 'dt-grow', style: { '--c': g.c }, tabindex: 0, role: 'button', onclick: function () { open(g.child); }, onkeydown: keyGo(function () { open(g.child); }) },
+            h('span', { class: 'db-rk-i' }, i + 1), h('span', { class: 'db-rk-name' }, mark(g.label, [{ val: gq }]), g.sub ? h('small', null, g.sub) : null),
+            h('span', { class: 'db-rk-bar', 'aria-hidden': 'true' }, h('i', { style: { transform: 'scaleX(' + (g.n / max).toFixed(3) + ')' } })), h('span', { class: 'db-rk-v' }, num(g.n)));
+        }), more(hits.length, f)) : h('div', { class: 'dt-empty' }, 'No group matches “' + f.q + '”.'));
+        return;
+      }
+      var K = KINDS[KIND_OF[s.src]], all = rowsOf(s), rows = toks.length ? all.filter(function (x) { return matches(x, toks, K); }) : all;
+      fill(count, h('b', null, num(rows.length)), (toks.length ? ' of ' + num(all.length) : '') + ' ' + K.noun[rows.length === 1 && !toks.length ? 0 : 1], summary(s, rows, toks.length > 0));
+      body.replaceChildren(rows.length ? h('ul', { class: 'dt-list' }, rows.slice(0, f.shown).map(function (x) {
+        var r = K.row(x);
+        return h('li', { class: 'dt-row', style: { '--c': r.c }, tabindex: 0, role: 'button', onclick: function () { open(recordSpec(x)); }, onkeydown: keyGo(function () { open(recordSpec(x)); }) },
+          pill(r.c, r.pill),
+          h('div', { style: { 'min-width': 0 } }, h('div', { class: 'dt-row-t' }, mark(r.title, toks)), h('div', { class: 'dt-row-m' }, mark(r.meta, toks))),
+          h('div', { class: 'dt-row-r' }, r.r1, h('br'), r.r2));
+      }), more(rows.length, f)) : h('div', { class: 'dt-empty' }, f.q ? 'Nothing matches “' + f.q + '”. Try fewer words, or remove a field: filter.' : 'Nothing here right now. ' + (s.kicker || '')));
+    }
+    function more(total, f) { return total > f.shown ? h('button', { class: 'dt-more', type: 'button', onclick: function () { f.shown += PAGE; draw(); } }, 'Show ' + Math.min(PAGE, total - f.shown) + ' more') : null; }
+    function keyGo(fn) { return function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } }; }
+    function record(x) {
+      var K = KINDS[x.kind];
+      return h('div', null,
+        h('dl', { class: 'dt-rec' }, K.record(x).map(function (kv) { return [h('dt', null, kv[0]), h('dd', null, kv[1])]; })),
+        h('div', { class: 'dt-rel' }, K.related(x).map(function (r) { return h('button', { type: 'button', onclick: function () { open(r[1]); } }, r[0]); })));
+    }
+    q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { var f = top(); if (!f) return; f.q = q.value.trim(); f.shown = PAGE; draw(); }, 220); });
+    $('dtClose').addEventListener('click', close);
+    scrim.addEventListener('click', close);
+    document.addEventListener('keydown', function (e) {
+      if (dt.hidden) return;
+      if (e.key === 'Escape') { e.preventDefault(); if (stack.length > 1 && document.activeElement !== q) back(stack.length - 2); else close(); }
+      if (e.key === 'Tab') {   // keep focus inside the window
+        var fs = Array.prototype.filter.call(dt.querySelectorAll('button, input, [tabindex="0"]'), function (el) { return !el.hidden && el.offsetParent !== null; });
+        if (!fs.length) return;
+        var first = fs[0], last = fs[fs.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    function total(spec) {
+      if (spec.kind === 'record') return spec.measure ? spec.measure(spec.rec) : NaN;
+      if (spec.kind === 'groups') return spec.groups().length;
+      return AGG[spec.agg || 'count'](rowsOf(spec));
+    }
+    return { open: open, close: close, total: total, isOpen: function () { return !dt.hidden; } };
+  })();
+
+  /* ── data loop: poll, demo stream, pause while hidden ─────────────────── */
+  function load() {
+    state.now = Date.now();
+    if (!state.D) {
+      state.D = DEMO.generate(state.now);
+      // demo: a major outage that already has a crew counts as acknowledged; the two fresh overloads do not
+      state.D.outages.forEach(function (o) { if (isActive(o) && cls(o) === 'major' && o.stage >= 1) state.acked['o.' + o.id] = true; });
+    } else DEMO.drift(state.D);
+    reindex();
+    state.readings = DEMO.readings(state.now);
+    render();
+    runRefreshLine();
+  }
+  function tick() {   // demo stream: one change on the network, the board follows without replaying the entrance
+    state.now = Date.now();
+    DEMO.step(state.D, state.now);
+    reindex();
+    state.readings = DEMO.readings(state.now);
+    render();
+  }
+  function schedule() {
+    clearInterval(state.timers.poll); clearTimeout(state.timers.stream);
+    if (document.hidden) return;
+    state.timers.poll = setInterval(load, POLL_MS);
+    nextChange();
+  }
+  /* demo stream at an honest rate: as many changes per hour as the last 3 h of history had events,
+     with exponential gaps (never under 15 s). A change re-renders every number, or none. */
+  function nextChange() {
+    var recent = state.D.events.filter(function (e) { return e.ts >= state.now - 3 * HOUR; }).length;
+    var mean = HOUR / Math.max(1, recent / 3);
+    var gap = Math.min(mean * 4, Math.max(15000, -Math.log(1 - Math.random()) * mean));
+    state.timers.stream = setTimeout(function () { tick(); nextChange(); }, gap);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { clearInterval(state.timers.poll); clearTimeout(state.timers.stream); clearTimeout(state.spot.timer); state.spot.timer = null; return; }
+    load(); schedule(); spotNext();
+  });
+  var resizeT = null;
+  window.addEventListener('resize', function () { clearTimeout(resizeT); resizeT = setTimeout(render, 150); });
+  /* the treemap redraws whenever its own box settles or changes (fonts, layout, zoom) */
+  function watchMap() {
+    var size = '';
+    if (window.ResizeObserver) new ResizeObserver(function () { var k = R.tm.clientWidth + 'x' + R.tm.clientHeight; if (size && k !== size) renderMap(); size = k; }).observe(R.tm);
+  }
+
+  /* self-test: every number on the board must equal the total of the detail it opens */
+  window.Board = {
+    selfTest: function () {
+      if (!state.D) return ['no data loaded yet'];
+      var bad = [], checked = 0;
+      state.cards.forEach(function (c) {
+        if (!document.body.contains(c.el)) return;
+        checked += 1;
+        var shown = Number(c.el.dataset.count), detail = Detail.total(c.spec);
+        if (!(Math.abs(shown - detail) < 1e-9)) bad.push(c.name + ': card ' + shown + ' vs detail ' + detail);
+        if (!c.el._countUp && c.el.textContent !== c.el.dataset.text) bad.push(c.name + ': shows "' + c.el.textContent + '", should show "' + c.el.dataset.text + '"');
+      });
+      var parts = CLASSES.reduce(function (s, k) { return s + Detail.total(listSpec(k, 'cust')); }, 0), whole = Detail.total(listSpec('off', 'cust'));
+      if (parts !== whole) bad.push('hero parts ' + parts + ' do not add up to ' + whole);
+      return bad.length ? bad : 'ok: all ' + checked + ' numbers equal their details';
+    },
+    open: function (view, query) { if (!VIEWS[view]) return; Detail.open(listSpec(view)); if (query) { var q = $('dtQ'); q.value = query; q.dispatchEvent(new Event('input')); } }
+  };
+
+  build();
+  load();
+  watchMap();
+  schedule();
+  spotNext();
+  /* deep link for demos and screenshots: #open=major  or  #open=active&q=district:brindlemoor */
+  (function () {
+    var m = /^#open=(\w+)(?:&q=(.*))?$/.exec(location.hash);
+    if (m && VIEWS[m[1]]) window.Board.open(m[1], m[2] ? decodeURIComponent(m[2]) : '');
+  })();
+})();
+</script>
+</body>
+</html>
